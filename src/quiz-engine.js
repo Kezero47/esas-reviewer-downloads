@@ -114,9 +114,13 @@ export function practiceChoiceState(originalChoiceIndex,selectedAnswer,correctAn
 }
 
 const normalizedText = value => String(value).normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim();
+export function quizQuestionKey(q) {
+  if(!q?.prompt||!q.choices?.length)return null;
+  return JSON.stringify([q.subject,normalizedText(q.prompt),q.choices.map(normalizedText).sort()]);
+}
 export function uniqueQuestions(rows) {
   const seen=new Set();
-  return rows.filter(q=>{if(!q.prompt||!q.choices?.length)return true;const key=JSON.stringify([q.subject,normalizedText(q.prompt),q.choices.map(normalizedText).sort()]);if(seen.has(key))return false;seen.add(key);return true;});
+  return rows.filter(q=>{const key=quizQuestionKey(q);if(key===null)return true;if(seen.has(key))return false;seen.add(key);return true;});
 }
 export function choiceOrder(question, random=Math.random) {
   const indices=question.choices.map((_,i)=>i);
@@ -127,4 +131,11 @@ export function choiceOrder(question, random=Math.random) {
 
 export function isAggregateChoice(choice) {
   return /^(all|none)\s+(?:of\s+)?(?:the\s+)?(?:above|these|mentioned|choices|options)\b/i.test(String(choice).trim().replace(/\bo\s+f\b/i,'of'));
+}
+
+export const usesPracticeDoubleTap = session => !!session?.practice && !session.timer && !['ranked','tournament'].includes(session.mode);
+
+export function pendingPracticeAnswer(pending,session,questionId){
+  return usesPracticeDoubleTap(session)&&pending?.session===session&&pending.questionId===questionId
+    ? pending.answer : undefined;
 }

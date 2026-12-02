@@ -1,3 +1,4 @@
+import {savedQuizName} from './quiz-library.js';
 const normalize=value=>String(value||'').normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim();
 export function searchQuestions(bank,{query='',subject='',source='',page=0}={}){
  const terms=normalize(query).split(' ').filter(Boolean);
@@ -11,6 +12,6 @@ export function comparableAttempts(first,second){
  return JSON.stringify([...new Set(a.ids)].sort())===JSON.stringify([...new Set(b.ids)].sort());
 }
 export function historyEntries(library,{mode='all',query=''}={}){
- return library.filter(x=>x.status==='Completed'&&(mode==='all'||x.result?.mode===mode)&&normalize(x.session?.category).includes(normalize(query)))
+ return library.filter(x=>x.status==='Completed'&&(mode==='all'||x.result?.mode===mode)&&normalize(savedQuizName(x)).includes(normalize(query)))
  .sort((a,b)=>(b.result?.finishedAt||0)-(a.result?.finishedAt||0));
 }

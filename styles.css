@@ -390,3 +390,12 @@ html[data-surface=clay] :is(.glass,.tile,.action-row,.bottom-nav,.calculator-dev
 /* Auto margins center short expressions without clipping the start of long ones. */
 .formula-expression{display:flex;justify-content:flex-start}.formula-expression math{flex:none;margin-inline:auto}
 .owner-overview .owner-inventory-total{display:flex;flex-direction:column;gap:6px;align-items:flex-start;text-align:left;color:inherit;font:inherit;border:1px solid transparent;background:transparent;border-radius:14px;padding:10px;cursor:pointer;min-width:0}.owner-overview .owner-inventory-total:hover{border-color:currentColor}.owner-overview .owner-inventory-total:focus-visible{outline:2px solid currentColor;outline-offset:2px}.owner-inventory-total span{font-size:.8rem}
+
+.saved-quiz-rename{margin-bottom:9px}
+.saved-quiz .btn.saved-quiz-rename-button{flex:none;min-height:40px;padding:7px 9px;font-size:.75rem}
+.saved-quiz-open strong{overflow-wrap:anywhere}
+.saved-quiz-exclusion{margin-bottom:14px}
+.saved-quiz-exclusion .toggle{flex:none}
+@media(max-width:359px){.saved-quiz{gap:8px}.saved-quiz-open{gap:8px}.saved-quiz-open .glyph{display:none}}
+
+.choice[data-practice-confirm]{touch-action:manipulation}
