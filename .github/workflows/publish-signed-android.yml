@@ -4,15 +4,14 @@ on:
   push:
     branches: [main]
     paths:
-      - 'downloads/ESAS-Reviewer-v2.9.9.apk'
-      - 'downloads/ESAS-Reviewer-v2.9.9.apk.sha256'
+      - '.github/workflows/publish-signed-android.yml'
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: signed-android-v2.9.9
+  group: signed-android-v2.10.0
   cancel-in-progress: false
 
 jobs:
@@ -20,16 +19,34 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Verify the signed-distribution checksum
-        working-directory: downloads
-        run: sha256sum --check ESAS-Reviewer-v2.9.9.apk.sha256
-      - name: Publish Android update before website update metadata
+        with:
+          ref: release-staging/v2.10.0
+          persist-credentials: false
+
+      - name: Reassemble and verify the signed APK
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/distribution"
+          output="$RUNNER_TEMP/distribution/ESAS-Reviewer-v2.10.0.apk"
+          for part in publish-parts/apk-*.b64; do base64 --decode "$part"; done > "$output"
+          cp publish-parts/ESAS-Reviewer-v2.10.0.apk.sha256 "$RUNNER_TEMP/distribution/"
+          (cd "$RUNNER_TEMP/distribution" && sha256sum --check ESAS-Reviewer-v2.10.0.apk.sha256)
+          build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          certificate="$("$build_tools/apksigner" verify --print-certs "$output" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)"
+          test "$certificate" = "36bf60209d2be4ef49ef0620f5513bed808f167af0619193f96f1b43bad4f358"
+          "$build_tools/aapt" dump badging "$output" > "$RUNNER_TEMP/esas-apk-info.txt"
+          grep -E "^package: name='com\.kezero\.esasreviewer' versionCode='29' versionName='2\.10\.0'" "$RUNNER_TEMP/esas-apk-info.txt"
+
+      - name: Publish the versioned APK before advertising the update
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if gh release view v2.9.9 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload v2.9.9 downloads/ESAS-Reviewer-v2.9.9.apk downloads/ESAS-Reviewer-v2.9.9.apk.sha256 --repo "$GITHUB_REPOSITORY" --clobber
+          cd "$RUNNER_TEMP/distribution"
+          if gh release view v2.10.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            mkdir existing
+            gh release download v2.10.0 --repo "$GITHUB_REPOSITORY" --pattern 'ESAS-Reviewer-v2.10.0.apk' --dir existing
+            cmp ESAS-Reviewer-v2.10.0.apk existing/ESAS-Reviewer-v2.10.0.apk
           else
-            gh release create v2.9.9 downloads/ESAS-Reviewer-v2.9.9.apk downloads/ESAS-Reviewer-v2.9.9.apk.sha256 --repo "$GITHUB_REPOSITORY" --title "ESAS Reviewer v2.9.9" --notes "Adds 400 review questions from ESAS Series 12–15 under Past Board Exam, organized by year. Source folders start collapsed. The new answer keys are pending review."
+            gh release create v2.10.0 ESAS-Reviewer-v2.10.0.apk ESAS-Reviewer-v2.10.0.apk.sha256 --repo "$GITHUB_REPOSITORY" --title "ESAS Reviewer v2.10.0" --notes "Adds double-tap confirmation in Practice Mode, a switch to exclude saved exam questions, and saved quiz renaming and sorting. Answer explanations are temporarily hidden."
           fi
