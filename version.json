@@ -1,6 +1,6 @@
 {
-  "versionCode": 28,
-  "versionName": "2.9.9",
-  "updateUrl": "https://github.com/Kezero47/esas-reviewer-downloads/releases/download/v2.9.9/ESAS-Reviewer-v2.9.9.apk",
-  "releaseNotes": "Adds 400 review questions from ESAS Series 12\u201315 under Past Board Exam, organized by year. Source folders start collapsed. The new answer keys are pending review."
+  "versionCode": 29,
+  "versionName": "2.10.0",
+  "updateUrl": "https://github.com/Kezero47/esas-reviewer-downloads/releases/download/v2.10.0/ESAS-Reviewer-v2.10.0.apk",
+  "releaseNotes": "Adds double-tap answer confirmation in Practice Mode, a switch to exclude saved exam questions, and saved quiz renaming and sorting. Answer explanations are temporarily hidden."
 }

@@ -307,7 +307,7 @@ export const formulaMappings = {
     ]
   },
   "chemistry-past-exam-4026-rsu-ee-correlation-exam-4-set-a-exam-4-set-a-1": {
-    "fingerprint": "[\"chemistry-past-exam-4026-rsu-ee-correlation-exam-4-set-a-exam-4-set-a-1\",\"chemistry\",\"Terminology\",\"In K₂Cr₂O₇, the oxidation number of chromium is ________?\",[\"+7\",\"−7\",\"+6\",\"−6\"],2,\"\",\"\"]",
+    "fingerprint": "[\"chemistry-past-exam-4026-rsu-ee-correlation-exam-4-set-a-exam-4-set-a-1\",\"chemistry\",\"Solving\",\"In K₂Cr₂O₇, the oxidation number of chromium is ________?\",[\"+7\",\"−7\",\"+6\",\"−6\"],2,\"\",\"\"]",
     "formulaIds": [
       "oxidation-balance"
     ]
@@ -410,7 +410,7 @@ export const formulaMappings = {
     ]
   },
   "chemistry-past-exam-4026-rsu-ee-correlation-exam-4-set-a-exam-4-set-a-16": {
-    "fingerprint": "[\"chemistry-past-exam-4026-rsu-ee-correlation-exam-4-set-a-exam-4-set-a-16\",\"chemistry\",\"Terminology\",\"In which of the following equilibria will Kc and Kp have the same value?\",[\"PCl₅(g) ⇌ PCl₃(g) + Cl₂(g)\",\"2CO(g) + O₂(g) ⇌ 2CO₂(g)\",\"N₂(g) + 3H₂(g) ⇌ 2NH₃(g)\",\"N₂(g) + O₂(g) ⇌ 2NO(g)\"],3,\"\",\"\"]",
+    "fingerprint": "[\"chemistry-past-exam-4026-rsu-ee-correlation-exam-4-set-a-exam-4-set-a-16\",\"chemistry\",\"Solving\",\"In which of the following equilibria will Kc and Kp have the same value?\",[\"PCl₅(g) ⇌ PCl₃(g) + Cl₂(g)\",\"2CO(g) + O₂(g) ⇌ 2CO₂(g)\",\"N₂(g) + 3H₂(g) ⇌ 2NH₃(g)\",\"N₂(g) + O₂(g) ⇌ 2NO(g)\"],3,\"\",\"\"]",
     "formulaIds": [
       "equilibrium-gas"
     ]
@@ -442,7 +442,7 @@ export const formulaMappings = {
     ]
   },
   "chemistry-past-exam-4026-rsu-ee-correlation-exam-4-set-a-exam-4-set-a-21": {
-    "fingerprint": "[\"chemistry-past-exam-4026-rsu-ee-correlation-exam-4-set-a-exam-4-set-a-21\",\"chemistry\",\"Terminology\",\"What is the oxidation number of carbon in CaC₂O₄?\",[\"+2\",\"+4\",\"+3\",\"+6\"],2,\"\",\"\"]",
+    "fingerprint": "[\"chemistry-past-exam-4026-rsu-ee-correlation-exam-4-set-a-exam-4-set-a-21\",\"chemistry\",\"Solving\",\"What is the oxidation number of carbon in CaC₂O₄?\",[\"+2\",\"+4\",\"+3\",\"+6\"],2,\"\",\"\"]",
     "formulaIds": [
       "oxidation-balance"
     ]

@@ -1,4 +1,4 @@
-import {choiceOrder,shuffleValues} from './quiz-engine.js';
+import {choiceOrder,quizQuestionKey,shuffleValues} from './quiz-engine.js';
 export const quizId = () => globalThis.crypto?.randomUUID?.() || `quiz-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 export function migrateQuizLibrary(value, legacySession=null, legacyResult=null) {
   const entries=(Array.isArray(value)?value:[]).filter(x=>x?.id&&x.session?.ids?.length&&x.session.mode!=='ranked');
@@ -38,4 +38,54 @@ export function reservedQuestionIds(library,now=Date.now()) {
     &&entry.session?.mode!=='recovery'&&entry.session?.originalMode!=='ranked'&&!entry.session?.recoveryExpired
     &&!(entry.session?.recovered&&entry.session?.deadlineAt&&entry.session.deadlineAt<=now))
     .flatMap(entry=>entry.session?.ids||[]));
+}
+
+export const QUIZ_SORT_OPTIONS = [
+  ['newest','Newest first'],['oldest','Oldest first'],['name-asc','Name A–Z'],['name-desc','Name Z–A']
+];
+export const QUIZ_NAME_MAX_LENGTH=80;
+export const savedQuizName = entry => entry?.name || entry?.session?.category || 'Quiz';
+
+export function quizPreferences(value) {
+  return {
+    excludeSaved:value?.excludeSaved!==false,
+    sort:QUIZ_SORT_OPTIONS.some(([id])=>id===value?.sort)?value.sort:'newest'
+  };
+}
+
+export function sortSavedQuizzes(library,sort) {
+  const byDate=(a,b)=>(b.createdAt||0)-(a.createdAt||0);
+  const byName=(a,b)=>savedQuizName(a).localeCompare(savedQuizName(b),undefined,{numeric:true,sensitivity:'base'});
+  return [...library].sort((a,b)=>{
+    if(sort==='oldest')return byDate(b,a);
+    if(sort==='name-asc')return byName(a,b)||byDate(a,b);
+    if(sort==='name-desc')return byName(b,a)||byDate(a,b);
+    return byDate(a,b);
+  });
+}
+
+export function renameSavedQuiz(library,id,value) {
+  const name=String(value??'').trim();
+  if(!name||name.length>QUIZ_NAME_MAX_LENGTH||/[\u0000-\u001f\u007f]/.test(name))throw Error('Enter a name of 1–80 characters.');
+  if(!library.some(entry=>entry.id===id))throw Error('This saved quiz is no longer available.');
+  return library.map(entry=>entry.id===id?{...entry,name}:entry);
+}
+
+export function filterSavedQuizQuestions(questions,library,excludeSaved,bank=questions) {
+  if(!excludeSaved||!library.length)return questions;
+  const byId=new Map(bank.map(q=>[q.id,q]));
+  const savedIds=new Set(), savedKeys=new Set();
+  for(const {session} of library) {
+    if(!session||session.recovered||session.recoveryExpired||['ranked','recovery'].includes(session.mode)||session.originalMode==='ranked')continue;
+    for(const id of session.ids||[]){
+      savedIds.add(id);
+      const key=quizQuestionKey(byId.get(id));
+      if(key)savedKeys.add(key);
+    }
+    for(const question of session.questions||[]){
+      const key=quizQuestionKey(question);
+      if(key)savedKeys.add(key);
+    }
+  }
+  return questions.filter(q=>!savedIds.has(q.id)&&!savedKeys.has(quizQuestionKey(q)));
 }
