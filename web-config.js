@@ -1,6 +1,6 @@
 window.ESAS_PUBLIC_CONFIG = Object.freeze({
-  apkDownloadUrl: 'https://github.com/Kezero47/esas-reviewer-downloads/releases/download/v2.10.1/ESAS-Reviewer-v2.10.1.apk',
-  apkVersion: 'Version 2.10.1',
+  apkDownloadUrl: 'https://github.com/Kezero47/esas-reviewer-downloads/releases/download/v2.10.2/ESAS-Reviewer-v2.10.2.apk',
+  apkVersion: 'Version 2.10.2',
   tournamentsEnabled: true,
   automaticPaymentsEnabled: false,
   manualFacebookActivation: true,

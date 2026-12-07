@@ -1,6 +1,6 @@
 {
-  "versionCode": 30,
-  "versionName": "2.10.1",
-  "updateUrl": "https://github.com/Kezero47/esas-reviewer-downloads/releases/download/v2.10.1/ESAS-Reviewer-v2.10.1.apk",
-  "releaseNotes": "Past Board Exam quizzes show shared questions once while keeping each source available on its own."
+  "versionCode": 31,
+  "versionName": "2.10.2",
+  "updateUrl": "https://github.com/Kezero47/esas-reviewer-downloads/releases/download/v2.10.2/ESAS-Reviewer-v2.10.2.apk",
+  "releaseNotes": "Quiz deduplication now covers every source folder, while each source still provides its own copy when selected on its own."
 }
