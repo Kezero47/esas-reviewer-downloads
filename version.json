@@ -1,6 +1,6 @@
 {
-  "versionCode": 29,
-  "versionName": "2.10.0",
-  "updateUrl": "https://github.com/Kezero47/esas-reviewer-downloads/releases/download/v2.10.0/ESAS-Reviewer-v2.10.0.apk",
-  "releaseNotes": "Adds double-tap answer confirmation in Practice Mode, a switch to exclude saved exam questions, and saved quiz renaming and sorting. Answer explanations are temporarily hidden."
+  "versionCode": 30,
+  "versionName": "2.10.1",
+  "updateUrl": "https://github.com/Kezero47/esas-reviewer-downloads/releases/download/v2.10.1/ESAS-Reviewer-v2.10.1.apk",
+  "releaseNotes": "Past Board Exam quizzes show shared questions once while keeping each source available on its own."
 }
