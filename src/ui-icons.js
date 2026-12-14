@@ -1,5 +1,13 @@
 // Original, local line icons keep the interface consistent and available offline.
 const paths={
+ 'people':'<circle cx="9" cy="8" r="4"/><path d="M2 21v-2a7 5 0 0 1 14 0v2m0-17a4 4 0 0 1 0 8m2 3q4 1 4 6"/>',
+ 'card':'<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h3"/>',
+ 'key':'<circle cx="8" cy="15" r="5"/><path d="m12 11 8-8m-3 3 3 3m-6 0 2 2"/>',
+ 'message':'<path d="M3 4h18v14H9l-6 4Z M7 9h10M7 13h6"/>',
+ '⚗':'<path d="M9 3h6m-5 0v7L4 19q-1 2 2 2h12q3 0 2-2l-6-9V3M8 14h8"/>',
+ '◉':'<path d="M12 2Q4 11 5 15a7 7 0 1 0 14 0Q19 11 12 2ZM9 15q0 2 2 3"/>',
+ '▦':'<rect x="8" y="3" width="8" height="5" rx="1"/><path d="M12 8v4H5v4m7-4h7v4M2 16h6v5H2zm14 0h6v5h-6z"/>',
+ '⚙':'<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',
  'play':'<circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4Z"/>',
  'folder':'<path d="M3 7V5a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Zm0 2h18"/>',
  'bookmark':'<path d="M6 3h12v19l-6-4-6 4Z"/>',

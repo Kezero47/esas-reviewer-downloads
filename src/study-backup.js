@@ -94,13 +94,14 @@ export function emptyStudyProfile(data){
 }
 export function examStorageAdapter(store,storage,uid){
  const fields=new Map([[`esas.examLibrary.${uid}`,'restoredExamLibrary'],[`esas.examFolders.${uid}`,'restoredExamFolders']]);
- return {getItem(key){const name=fields.get(key);const value=name?store.get(name,null):null;return value!==null?JSON.stringify(value):storage.getItem(key);},setItem(key,value){const name=fields.get(key);if(name&&store.get(name,null)!==null){if(!store.update({[name]:JSON.parse(value)}))throw Error('Exam changes could not be saved.');}else storage.setItem(key,value);}};
+ return {getItem(key){const name=fields.get(key);const value=name?store.get(name,null):null;return value!==null?JSON.stringify(value):storage.getItem(key);},setItem(key,value){const name=fields.get(key);if(name&&(store.persistent||store.get(name,null)!==null)){const saved=store.update({[name]:JSON.parse(value)});if(saved===false)throw Error('Exam changes could not be saved.');return saved;}return storage.setItem(key,value);}};
 }
 export function restoreStudyBackup(store,storage,preview,uid){
  if(preview.uid!==uid||store.status().uid!==uid)fail('The signed-in account changed. Select the backup again.');
  const current=JSON.parse(store.export()).data;
  const adapter=examStorageAdapter(store,storage,uid);
  if(!emptyStudyProfile(current)||JSON.parse(adapter.getItem(`esas.examLibrary.${uid}`)||'[]').length||JSON.parse(adapter.getItem(`esas.examFolders.${uid}`)||'[]').length)fail('Restore requires an empty local study profile.');
- if(!store.restore(preview.data))fail('Backup could not be restored. Existing data is unchanged.');
- return preview.summary;
+ const finish=saved=>{if(!saved)fail('Backup could not be restored. Existing data is unchanged.');return preview.summary;};
+ const saved=store.restore(preview.data);
+ return saved?.then ? saved.then(finish) : finish(saved);
 }

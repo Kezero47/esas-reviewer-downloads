@@ -1,6 +1,6 @@
 {
-  "versionCode": 31,
-  "versionName": "2.10.2",
-  "updateUrl": "https://github.com/Kezero47/esas-reviewer-downloads/releases/download/v2.10.2/ESAS-Reviewer-v2.10.2.apk",
-  "releaseNotes": "Quiz deduplication now covers every source folder, while each source still provides its own copy when selected on its own."
+  "versionCode": 32,
+  "versionName": "2.11.0",
+  "updateUrl": "https://github.com/Kezero47/esas-reviewer-downloads/releases/download/v2.11.0/ESAS-Reviewer-v2.11.0.apk",
+  "releaseNotes": "Improved saving for large quizzes and exam libraries. Includes study spaces, three themes, profile avatars, messaging, notifications and updated owner tools."
 }

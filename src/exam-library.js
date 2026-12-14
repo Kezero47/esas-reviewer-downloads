@@ -30,4 +30,4 @@ export function createExamSets(bank,{count=80,setCount=1,mode='different',random
 }
 export function examFilename(exam){const title=String(exam.options.title||'ESAS Exam').replace(/[^a-zA-Z0-9_-]+/g,'_').slice(0,60),set=String(exam.options.set||'A').replace(/[^a-zA-Z0-9_-]+/g,'_').slice(0,20);return `${title}_Set_${set}.docx`;}
 export function readExamLibrary(storage,uid){if(!uid)return [];const raw=storage.getItem(`esas.examLibrary.${uid}`);if(!raw)return [];const rows=JSON.parse(raw);if(!Array.isArray(rows))throw Error('Saved exam library could not be read.');return rows;}
-export function saveExamLibrary(storage,uid,rows){if(!uid)throw Error('Sign in to save an exam.');try{storage.setItem(`esas.examLibrary.${uid}`,JSON.stringify(rows));}catch{throw Error('Device storage is full. Download your saved exams and remove ones you no longer need, then try again.');}}
+export function saveExamLibrary(storage,uid,rows){if(!uid)throw Error('Sign in to save an exam.');try{return storage.setItem(`esas.examLibrary.${uid}`,JSON.stringify(rows));}catch{throw Error('Device storage is full. Download your saved exams and remove ones you no longer need, then try again.');}}

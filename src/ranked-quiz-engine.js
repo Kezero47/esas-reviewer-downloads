@@ -1,4 +1,4 @@
-import {filterQuizQuestions,shuffleValues,choiceOrder,isScorableQuestion} from './quiz-engine.js';
+import {quizQuestionPool,shuffleValues,choiceOrder,isScorableQuestion} from './quiz-engine.js';
 
 export function normalizeQuizCount(value,available){
   const maximum=Math.max(0,Math.floor(Number(available)||0));
@@ -26,11 +26,12 @@ export function migrateQuizCycles(value){
 }
 
 export function createNoRepeatQuizSelection(questions,setup,cycles={},random=Math.random){
-  const matches=filterQuizQuestions(questions,setup),key=quizPoolKey(setup);
+  const {matches:scope,unique:matches}=quizQuestionPool(questions,setup),key=quizPoolKey(setup);
   const entry=migrateQuizCycles(cycles)[key]||{completedIds:[],cycle:1};
-  const eligibleIds=new Set(matches.map(question=>question.id));
-  const completed=new Set(entry.completedIds.filter(id=>eligibleIds.has(id)));
-  const unanswered=matches.filter(question=>!completed.has(question.id));
+  const completedRows=new Set(entry.completedIds);
+  const completed=scope.filter(q=>completedRows.has(q.id));
+  const completedIds=new Set(completed.map(q=>q.canonicalQuestionId??q.id));
+  const unanswered=matches.filter(q=>!completedIds.has(q.canonicalQuestionId??q.id));
   const ordered=setup.random===false?unanswered:shuffleValues(unanswered,random);
   const ids=ordered.slice(0,normalizeQuizCount(setup.count,ordered.length)).map(question=>question.id);
   const choiceOrders=Object.fromEntries(ids.map(id=>[id,setup.shuffleChoices?choiceOrder(questions.find(q=>q.id===id),random):[0,1,2,3]]));
