@@ -19,7 +19,7 @@ export function examFolderChildren(rows,folders=[],path=[]){
  return [...children.values()].sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
 }
 export function readExamFolders(storage,uid){if(!uid)return [];const raw=storage.getItem(`esas.examFolders.${uid}`);if(!raw)return [];const data=JSON.parse(raw);if(!Array.isArray(data))throw Error('Saved folders could not be read.');return data.map(normalizeExamPath);}
-export function saveExamFolders(storage,uid,paths){if(!uid)throw Error('Sign in to save folders.');try{storage.setItem(`esas.examFolders.${uid}`,JSON.stringify(paths.map(normalizeExamPath)));}catch{throw Error('Folders could not be saved. Free some device storage and try again.');}}
+export function saveExamFolders(storage,uid,paths){if(!uid)throw Error('Sign in to save folders.');try{return storage.setItem(`esas.examFolders.${uid}`,JSON.stringify(paths.map(normalizeExamPath)));}catch{throw Error('Folders could not be saved. Free some device storage and try again.');}}
 export function addExamFolder(paths,parent,name){const path=normalizeExamPath([...normalizeExamPath(parent),String(name||'').trim()]);if(!String(name||'').trim())throw Error('Enter a folder name.');return paths.some(p=>sameExamPath(p,path))?paths:[...paths,path];}
 export function nextExamSet(rows,parent){const used=new Set(rows.filter(r=>sameExamPath(examParentPath(r),parent)).map(r=>r.options.set));for(let n=0;n<10000;n++){let k=n+1,label='';while(k){k--;label=String.fromCharCode(65+k%26)+label;k=Math.floor(k/26);}if(!used.has(label))return label;}return `Set-${id()}`;}
 export function selectManualExamQuestions(bank,ids,{count,setCount=1,mode='different'}={}){

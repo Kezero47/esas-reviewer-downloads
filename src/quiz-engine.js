@@ -23,20 +23,25 @@ export function reconcileSelectedSources(value,availableSourceIds=[]){
   return normalizeSelectedSources(value,availableSourceIds);
 }
 
-export function filterQuizQuestions(questions,setup){
+export function quizQuestionPool(questions,setup){
   const availableSubjectIds=[...new Set(questions.map(question=>question.subject))];
   const availableSourceIds=[...new Set(questions.map(question=>question.sourceId))];
   const selectedSubjects=normalizeSelectedSubjects(setup.subjects??setup.subject,availableSubjectIds);
   const selectedSources=normalizeSelectedSources(setup.sources??setup.source,availableSourceIds);
   const selected=new Set(selectedSubjects);
   const sources=new Set(selectedSources);
-  const matches = questions.filter(question=>
+  const matches=questions.filter(question=>
     selected.has(question.subject)
     &&(!setup.topic||question.topic===setup.topic)
     &&sources.has(question.sourceId)
     &&(setup.type==='All'||question.type===setup.type)
+    &&(!question.canonicalQuestionId||isScorableQuestion(question))
   );
-  return selectedSources.length > 1 ? uniqueQuestions(matches) : matches;
+  return {matches,unique:uniqueQuizQuestions(matches,selectedSources.length>1)};
+}
+
+export function filterQuizQuestions(questions,setup){
+  return quizQuestionPool(questions,setup).unique;
 }
 
 export function shuffleValues(values,random=Math.random){
@@ -118,10 +123,18 @@ export function quizQuestionKey(q) {
   if(!q?.prompt||!q.choices?.length)return null;
   return JSON.stringify([q.subject,normalizedText(q.prompt),q.choices.map(normalizedText).sort()]);
 }
-export function uniqueQuestions(rows) {
+function uniqueBy(rows,keyFor) {
   const seen=new Set();
-  return rows.filter(q=>{const key=quizQuestionKey(q);if(key===null)return true;if(seen.has(key))return false;seen.add(key);return true;});
+  return rows.filter(q=>{
+    const key=keyFor(q);
+    if(key===null)return true;
+    if(seen.has(key))return false;
+    seen.add(key);
+    return true;
+  });
 }
+export const uniqueQuestions=rows=>uniqueBy(rows,quizQuestionKey);
+export const uniqueQuizQuestions=(rows,matchOtherSources)=>uniqueBy(rows,q=>q.canonicalQuestionId??(matchOtherSources?quizQuestionKey(q):null));
 export function choiceOrder(question, random=Math.random) {
   const indices=question.choices.map((_,i)=>i);
   const fixed=indices.find(i=>isAggregateChoice(question.choices[i]));

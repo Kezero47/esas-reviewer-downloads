@@ -3,6 +3,8 @@ import {correctAnswer} from './answer-corrections.js';
 import {sourceAnswerAudit} from './source-answer-audit.js';
 import {ownerExamSources} from './owner-exam-sources.js';
 import {importedQuestions} from './imported-questions.js';
+import {withCanonicalQuestionIds} from './quiz-question-ids.js';
+import {questionDiagram} from './question-media.js';
 
 export function splitLawsSubject(question){
   if(question.subject==='pec'||question.topic==='Philippine Electrical Code')return {...question,subject:'pec'};
@@ -14,9 +16,9 @@ export function splitLawsSubject(question){
   return question;
 }
 
-export const questionBank = [...importedQuestions,...economicsQuestions].map(correctAnswer).map(splitLawsSubject);
+const embeddedQuestions=[...importedQuestions,...economicsQuestions].map(correctAnswer).map(splitLawsSubject);
+export const questionBank = withCanonicalQuestionIds(embeddedQuestions,questionDiagram);
 export const playableQuestions = questionBank.filter(q=>q.quality==='ready');
-let publishedQuestionIds=new Set();
 let publishedRows=[];
 let resourceQuestions=null;
 export const subjects = [
@@ -38,10 +40,8 @@ export const subjects = [
 
 export function setPublishedQuestions(items=[]){
   publishedRows=Array.isArray(items)?items:[];
-  for(let index=questionBank.length-1;index>=0;index--){
-    if(publishedQuestionIds.has(questionBank[index].id))questionBank.splice(index,1);
-  }
-  const embeddedIds=new Set((resourceQuestions||[...importedQuestions,...economicsQuestions]).map(question=>question.id));
+  const baseRows=resourceQuestions??embeddedQuestions;
+  const embeddedIds=new Set(baseRows.map(question=>question.id));
   const seen=new Set();
   const accepted=[];
   for(const question of Array.isArray(items)?items:[]){
@@ -68,8 +68,7 @@ export function setPublishedQuestions(items=[]){
       if(normalized.topic&&!item.topics.includes(normalized.topic))item.topics.push(normalized.topic);
     }
   }
-  publishedQuestionIds=new Set(accepted.map(question=>question.id));
-  questionBank.push(...accepted);
+  questionBank.splice(0,questionBank.length,...withCanonicalQuestionIds([...baseRows,...accepted],questionDiagram));
   playableQuestions.splice(0,playableQuestions.length,...questionBank.filter(question=>question.quality==='ready'));
   return accepted.length;
 }
@@ -111,9 +110,7 @@ export const initialSubmissions = [
 export function setResourceCatalog(catalog){
   resourceQuestions=catalog.questions.map(splitLawsSubject);
   const local=publishedRows;
-  questionBank.splice(0,questionBank.length,...resourceQuestions);
   sourceRegistry.splice(0,sourceRegistry.length,...catalog.sources.map(s=>({...s,subjectIds:[...s.subjectIds]})));
-  publishedQuestionIds=new Set();
   setPublishedQuestions(local);
   return questionBank.length;
 }

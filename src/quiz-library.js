@@ -1,4 +1,4 @@
-import {choiceOrder,quizQuestionKey,shuffleValues} from './quiz-engine.js';
+import {choiceOrder,quizQuestionKey,quizQuestionPool,shuffleValues} from './quiz-engine.js';
 export const quizId = () => globalThis.crypto?.randomUUID?.() || `quiz-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 export function migrateQuizLibrary(value, legacySession=null, legacyResult=null) {
   const entries=(Array.isArray(value)?value:[]).filter(x=>x?.id&&x.session?.ids?.length&&x.session.mode!=='ranked');
@@ -71,21 +71,35 @@ export function renameSavedQuiz(library,id,value) {
   return library.map(entry=>entry.id===id?{...entry,name}:entry);
 }
 
-export function filterSavedQuizQuestions(questions,library,excludeSaved,bank=questions) {
+export function quizSelectionPool(questions,setup,library,excludeSaved,bank=questions) {
+  const {matches:scope,unique:matches}=quizQuestionPool(questions,setup);
+  return {matches,remaining:filterSavedQuizQuestions(matches,library,excludeSaved,bank,scope)};
+}
+
+export function filterSavedQuizQuestions(questions,library,excludeSaved,bank=questions,scope=questions) {
   if(!excludeSaved||!library.length)return questions;
   const byId=new Map(bank.map(q=>[q.id,q]));
-  const savedIds=new Set(), savedKeys=new Set();
+  const scopedCanonicalIds=new Map(scope.filter(q=>q.canonicalQuestionId).map(q=>[q.id,q.canonicalQuestionId]));
+  const savedIds=new Set(), savedKeys=new Set(), savedCanonicalIds=new Set();
   for(const {session} of library) {
     if(!session||session.recovered||session.recoveryExpired||['ranked','recovery'].includes(session.mode)||session.originalMode==='ranked')continue;
     for(const id of session.ids||[]){
       savedIds.add(id);
-      const key=quizQuestionKey(byId.get(id));
-      if(key)savedKeys.add(key);
+      const scopedId=scopedCanonicalIds.get(id);
+      if(scopedId)savedCanonicalIds.add(scopedId);
+      const question=byId.get(id);
+      if(!question?.canonicalQuestionId){
+        const key=quizQuestionKey(question);
+        if(key)savedKeys.add(key);
+      }
     }
     for(const question of session.questions||[]){
+      const scopedId=scopedCanonicalIds.get(question.id);
+      if(scopedId)savedCanonicalIds.add(scopedId);
+      if(byId.get(question.id)?.canonicalQuestionId)continue;
       const key=quizQuestionKey(question);
       if(key)savedKeys.add(key);
     }
   }
-  return questions.filter(q=>!savedIds.has(q.id)&&!savedKeys.has(quizQuestionKey(q)));
+  return questions.filter(q=>!savedIds.has(q.id)&&!(q.canonicalQuestionId?savedCanonicalIds.has(q.canonicalQuestionId):savedKeys.has(quizQuestionKey(q))));
 }
