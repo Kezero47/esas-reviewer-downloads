@@ -1,6 +1,6 @@
 {
-  "versionCode": 32,
-  "versionName": "2.11.0",
-  "updateUrl": "https://github.com/Kezero47/esas-reviewer-downloads/releases/download/v2.11.0/ESAS-Reviewer-v2.11.0.apk",
-  "releaseNotes": "Improved saving for large quizzes and exam libraries. Includes study spaces, three themes, profile avatars, messaging, notifications and updated owner tools."
+  "versionCode": 33,
+  "versionName": "2.12.0",
+  "updateUrl": "https://github.com/Kezero47/esas-reviewer-downloads/releases/download/v2.12.0/ESAS-Reviewer-v2.12.0.apk",
+  "releaseNotes": "New engineering avatars and offline Study Coach. Resume from Home, customize Quiz and Print by subject, browse Reviewer faster and pin shortcuts in More."
 }

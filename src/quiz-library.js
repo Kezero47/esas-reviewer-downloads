@@ -10,7 +10,7 @@ export function migrateQuizLibrary(value, legacySession=null, legacyResult=null)
 export function saveLibrarySession(library, session, result=null) {
   if(!session||session.mode==='ranked')return library;
   const id=session.libraryId||quizId(),previous=library.find(x=>x.id===id);
-  const entry={...previous,id,createdAt:previous?.createdAt||Date.now(),updatedAt:Date.now(),status:result?'Completed':'Paused',session:{...session,libraryId:id},...(result?{result}:{})};
+  const entry={...(!previous&&session.quizName?{name:session.quizName}:{}),...previous,id,createdAt:previous?.createdAt||Date.now(),updatedAt:Date.now(),status:result?'Completed':'Paused',session:{...session,libraryId:id},...(result?{result}:{})};
   return [entry,...library.filter(x=>x.id!==id)];
 }
 export function wrongAnswerIds(questions,result) {
@@ -41,7 +41,7 @@ export function reservedQuestionIds(library,now=Date.now()) {
 }
 
 export const QUIZ_SORT_OPTIONS = [
-  ['newest','Newest first'],['oldest','Oldest first'],['name-asc','Name A–Z'],['name-desc','Name Z–A']
+  ['newest','Newest first'],['recent','Last opened'],['longest','Most questions'],['oldest','Oldest first'],['name-asc','Name A–Z'],['name-desc','Name Z–A']
 ];
 export const QUIZ_NAME_MAX_LENGTH=80;
 export const savedQuizName = entry => entry?.name || entry?.session?.category || 'Quiz';
@@ -57,6 +57,8 @@ export function sortSavedQuizzes(library,sort) {
   const byDate=(a,b)=>(b.createdAt||0)-(a.createdAt||0);
   const byName=(a,b)=>savedQuizName(a).localeCompare(savedQuizName(b),undefined,{numeric:true,sensitivity:'base'});
   return [...library].sort((a,b)=>{
+    if(sort==='recent')return (b.updatedAt||b.createdAt||0)-(a.updatedAt||a.createdAt||0);
+    if(sort==='longest')return b.session.ids.length-a.session.ids.length||byDate(a,b);
     if(sort==='oldest')return byDate(b,a);
     if(sort==='name-asc')return byName(a,b)||byDate(a,b);
     if(sort==='name-desc')return byName(b,a)||byDate(a,b);
@@ -72,7 +74,7 @@ export function renameSavedQuiz(library,id,value) {
 }
 
 export function quizSelectionPool(questions,setup,library,excludeSaved,bank=questions) {
-  const {matches:scope,unique:matches}=quizQuestionPool(questions,setup);
+  const {matches:scope,unique:matches}=quizQuestionPool(questions,setup.exactMix?{...setup,type:'All'}:setup);
   return {matches,remaining:filterSavedQuizQuestions(matches,library,excludeSaved,bank,scope)};
 }
 

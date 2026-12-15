@@ -53,13 +53,43 @@ export function shuffleValues(values,random=Math.random){
   return output;
 }
 
+export const MIX_TYPES=['Terminology','Solving'];
+export function quizMixLimits(pool,subjects){
+ const limits=new Map(subjects.map(id=>[id,[0,0]]));
+ for(const q of pool){
+  const index=MIX_TYPES.indexOf(q.type),row=limits.get(q.subject);
+  if(row&&index>=0)row[index]++;
+ }
+ return limits;
+}
+
+// Quotas apply only after source filtering, duplicate removal and saved exclusions.
+export function selectQuizMix(pool,subjects,counts){
+ const limits=quizMixLimits(pool,subjects),remaining=new Map();
+ for(const [id,max] of limits){
+  const requested=counts?.[id];
+  if(!Array.isArray(requested)||requested.length!==2||max.some((limit,i)=>!Number.isInteger(requested[i])||requested[i]<0||requested[i]>limit))
+   throw Error('Check the terminology and solving counts for each subject.');
+  remaining.set(id,[...requested]);
+ }
+ const chosen=pool.filter(q=>{
+  const row=remaining.get(q.subject),index=MIX_TYPES.indexOf(q.type);
+  if(!row||index<0||!row[index])return false;
+  row[index]--;return true;
+ });
+ if(!chosen.length)throw Error('Choose at least one question.');
+ return chosen;
+}
+
 export function createQuizSelection(questions,setup,random=Math.random){
-  let matches=filterQuizQuestions(questions,setup);
+  let matches=filterQuizQuestions(questions,setup.exactMix?{...setup,type:'All'}:setup);
   if(setup.random)matches=shuffleValues(matches,random);
-  const ids=matches.slice(0,Number(setup.count)).map(question=>question.id);
+  const selected=setup.exactMix?selectQuizMix(matches,setup.subjects,setup.mixCounts):matches.slice(0,Number(setup.count));
+  const ids=selected.map(question=>question.id);
+  const byId=new Map(selected.map(q=>[q.id,q]));
   const choiceOrders=Object.fromEntries(ids.map(id=>[
     id,
-    setup.shuffleChoices?choiceOrder(questions.find(q=>q.id===id),random):[0,1,2,3]
+    setup.shuffleChoices?choiceOrder(byId.get(id),random):[0,1,2,3]
   ]));
   return {ids,choiceOrders};
 }

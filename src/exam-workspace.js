@@ -35,14 +35,28 @@ export function createSiblingExam(bank,rows,exam,kind,random=Math.random){
  const parent=examParentPath(exam),set=nextExamSet(rows,parent),options={...exam.options,set};
  let pool=exam.questions;
  if(kind==='unused'){
-  const family=rows.filter(r=>sameExamPath(examParentPath(r),parent)),bankById=new Map(bank.map(q=>[q.id,q]));
-  const saved=family.flatMap(r=>r.questions),usedIds=new Set(saved.map(q=>q.id));
-  // Saved sets contain reordered choices and remapped letter references. Resolve
-  // their stable IDs to current source content before comparing equivalent rows.
-  const used=new Set(saved.map(q=>examItemKey(bankById.get(q.id)||q)));
-  pool=examQuestions(bank,exam.filters||{subjects:[...new Set(exam.questions.map(q=>q.subject))],sources:[...new Set(exam.questions.map(q=>q.sourceId))]}).filter(q=>!usedIds.has(q.id)&&!used.has(examItemKey(q)));
+  const filters=exam.filters||{subjects:[...new Set(exam.questions.map(q=>q.subject))],sources:[...new Set(exam.questions.map(q=>q.sourceId))]};
+  pool=unusedExamPool(bank,examQuestions(bank,filters),rows,parent);
  }
- const [created]=createExamSets(pool,{count:exam.questions.length,mode:kind==='unused'?'different':'shuffle',options,distribution:exam.distribution||{mode:'original'}},random);
+ const [created]=createExamSets(pool,{count:exam.questions.length,typeCounts:exam.typeCounts,mode:kind==='unused'?'different':'shuffle',options,distribution:exam.distribution||{mode:'original'}},random);
  if(kind==='shuffle'&&created.questions.length>1&&created.questions.every((q,i)=>q.id===exam.questions[i].id))created.questions.push(created.questions.shift());
  return {...created,folderPath:[...parent,`Set ${set}`],filters:exam.filters,selectionMode:kind==='unused'?'automatic':'shuffle',basedOn:exam.id};
+}
+
+// Match the exporter's de-duplication even when a saved answer layout reordered choices.
+export function unusedExamPool(bank,pool,rows,parent){
+ const family=rows.filter(row=>sameExamPath(examParentPath(row),parent));
+ if(!family.length)return pool;
+ const current=new Map(bank.map(q=>[q.id,q])),used=new Set(),ids=new Set();
+ for(const row of family)for(const q of row.questions){
+  ids.add(q.id);used.add(examItemKey(current.get(q.id)||q));
+ }
+ return pool.filter(q=>!ids.has(q.id)&&!used.has(examItemKey(q)));
+}
+
+export function editExamDetails(exam,title,folder){
+ const parent=normalizeExamPath(folder),name=String(title||'').trim();
+ if(!name||name.length>160)throw Error('Enter an exam title of up to 160 characters.');
+ if(!parent.length||parent.length>5)throw Error('Use one to five folder levels.');
+ return {...exam,options:{...exam.options,title:name},folderPath:normalizeExamPath([...parent,examFolderPath(exam).slice(-1)[0]])};
 }

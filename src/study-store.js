@@ -124,12 +124,18 @@ export function createStudyStore(storage, factory, onStatus = () => {}) {
     }
     return flush();
   }
-  function updateExamLibrary(rows) {
+  function updateExamLibrary(rows, editId) {
     const account = current();
     if (!account || account.unreadable || account.restoring) return false;
     // Existing exam snapshots are immutable. Creating a set gives it a new ID.
     const previous = new Map(account.data.restoredExamLibrary?.map(row=>[row?.id,row]));
-    const restoredExamLibrary = rows.map(row=>row?.id && previous.has(row.id)?previous.get(row.id):copy(row));
+    const restoredExamLibrary = rows.map(row=>{
+      const saved=row?.id && previous.get(row.id);
+      if(!saved)return copy(row);
+      if(!editId||editId!==saved.id)return saved;
+      // Metadata edits keep the original questions, keys and stable document ID.
+      return {...saved,options:{...saved.options,title:row.options.title},folderPath:copy(row.folderPath)};
+    });
     return applyChanges(account,{restoredExamLibrary});
   }
   async function restoreDatabase(account,id,data) {

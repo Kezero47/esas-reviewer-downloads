@@ -3,21 +3,22 @@ import {awaitingReview,ownerInventoryView,ownerQuestionView} from './owner-inven
 import {formulasForQuestion,formulaToggle,formulaPanel} from './formula-cards.js';
 import {terminologyView} from './study-terminology.js';
 import {ACTIVATION_KINDS,activationKind,activationStatus,activationRows} from './activation-code-ui.js';
-import {searchQuestions,historyEntries,comparableAttempts} from './study-search.js';
+import {matchingQuestions,searchQuestions,historyEntries,comparableAttempts} from './study-search.js';
 import {loadReviewedExplanations,reviewedExplanation} from './reviewed-explanations.js';
 import {parseStudyBackup,restoreStudyBackup,examStorageAdapter,MAX_BACKUP_BYTES} from './study-backup.js';
 import {createFocusManager} from './accessibility.js';
+import {studyCoach} from './study-coach.js';
 import {recommendedTopics} from './study-recommendations.js';
 import {appZoomControls,appZoomSettings,installAppZoom} from './app-zoom.js';
 import {createStudyStore,STUDY_KEYS} from './study-store.js';
 import {snapshotAttempt,scoreAttempt} from './attempt-integrity.js';
 import {installFloatingCalculator,positionFloatingCalculator} from './floating-calculator.js';
 import {studyOverview,navigationSection} from './study-overview.js';
-import {examBuilderView} from './exam-builder-ui.js';
-import {normalizeExamPath,examFolderPath,examParentPath,sameExamPath,readExamFolders,saveExamFolders,addExamFolder,nextExamSet,selectManualExamQuestions,createSiblingExam} from './exam-workspace.js';
+import {spreadItems,examBuilderView,mixValues,refreshExamMix} from './exam-builder-ui.js';
+import {unusedExamPool,editExamDetails,normalizeExamPath,examFolderPath,examParentPath,sameExamPath,readExamFolders,saveExamFolders,addExamFolder,nextExamSet,selectManualExamQuestions,createSiblingExam} from './exam-workspace.js';
 import {readNotifications,addNotification,activationEvent,messageThreads,seenThrough} from './app-notifications.js';
 import {questionMediaHtml,loadExamDiagrams,questionDiagram} from './question-media.js';
-import {TIMED_PRESETS,quizDurationMs,quizRemainingMs,quizExpired,countdown} from './quiz-timer.js';
+import {questionMinutes,quizDeadline,quizRemainingMs,quizExpired,countdown} from './quiz-timer.js';
 import {STUDY_SPACES,studySpaceFor,savedStudySpace} from './study-spaces.js';
 import {appearance,applyAppearance} from './personalization.js';
 import {createExamSets,examFilename,readExamLibrary,saveExamLibrary,examItemKey} from './exam-library.js';
@@ -27,7 +28,7 @@ import {installWebBridge} from './web-account.js';
 installWebBridge();
 import {buildSourceTree,folderSourceIds,normalizeSourceOrganization} from './source-tree.js';
 import {quizSelectionPool,quizPreferences,renameSavedQuiz,savedQuizName,quizId,migrateQuizLibrary,saveLibrarySession,wrongAnswerIds,createWrongAnswerRetry,createExamRetry} from './quiz-library.js';
-import {savedQuizExclusionView,savedQuizLibraryView} from './quiz-library-ui.js';
+import {quizRowsView,savedQuizExclusionView,savedQuizLibraryView} from './quiz-library-ui.js';
 import {EXAM_PRICE,EXAM_PRODUCT,DOCX_MIME,createExamDocx,examQuestions,sourceQuestionFolders} from './printable-exam.js';
 import {paymentReviewState,pendingManualPayments,newPendingPayments} from './subscription-ui.js';
 import {paymentPanel,facebookActivationPanel} from './payment-panel.js';
@@ -35,7 +36,7 @@ import {subjects,questionBank,playableQuestions,sourceRegistry,initialSubmission
 import {createResourceCatalogClient,deferredResourceCatalog} from './resource-catalog.js';
 import {calculatorView,initCalculator,calculatorSnapshot,restoreCalculator,pressCalculatorKey,calculatorControl,runCalculatorOperation,clearCalculatorData,calculatorTouch,calculatorChooseEquation,calculatorSelectMode} from './calculator-ui.js';
 import {evaluateExpression,formatted} from './calc-engine.js';
-import {createQuizSelection,displayedAnswerLetter,displayedChoiceText,filterQuizQuestions,normalizeSelectedSources,normalizeSelectedSubjects,pendingPracticeAnswer,practiceChoiceState,usesPracticeDoubleTap,reconcileSelectedSources,scoreQuiz,isScorableQuestion,sourceIdsForSubjects,uniqueQuizQuestions} from './quiz-engine.js';
+import {quizMixLimits,MIX_TYPES,createQuizSelection,displayedAnswerLetter,displayedChoiceText,filterQuizQuestions,normalizeSelectedSources,normalizeSelectedSubjects,pendingPracticeAnswer,practiceChoiceState,usesPracticeDoubleTap,reconcileSelectedSources,scoreQuiz,isScorableQuestion,sourceIdsForSubjects,uniqueQuizQuestions} from './quiz-engine.js';
 import {compareRankEntries,createRankedSelection,migrateRankProgress,normalizeQuizCount,rankSummary,recordRankedAttempt} from './ranked-quiz-engine.js';
 import {CONTENT_STATUSES,blankManagedQuestion,filterManagedQuestions,managedFolders,slug,upsertManagedQuestion,validateManagedQuestion} from './content-manager.js';
 import {signOutMode} from './auth-flow.js';
@@ -46,7 +47,7 @@ function refreshBankIndexes(){loadReviewedExplanations(questionBank);questionInd
 const root=document.querySelector('#app');
 const focusManager=createFocusManager(document);
 loadReviewedExplanations(questionBank);
-const publicConfig=window.ESAS_PUBLIC_CONFIG||{apkDownloadUrl:'./downloads/ESAS-Reviewer-v2.11.0.apk',apkVersion:'Version 2.11.0',minimumAndroid:'Android 8.0 or newer'};
+const publicConfig=window.ESAS_PUBLIC_CONFIG||{apkDownloadUrl:'./downloads/ESAS-Reviewer-v2.12.0.apk',apkVersion:'Version 2.12.0',minimumAndroid:'Android 8.0 or newer'};
 const studyStore=createStudyStore(localStorage,globalThis.indexedDB,failed=>{
   if(failed||document.querySelector('.storage-warning'))render();
   else if(!studyStore.status().saving){
@@ -76,8 +77,8 @@ restoreCalculator(state,get('calcDevice',{}));
 state.quizLibrary=migrateQuizLibrary(get('quizLibrary',[]),state.session,state.lastResult);put('quizLibrary',state.quizLibrary);if(state.session?.mode!=='ranked'&&state.session?.ids){const entry=state.quizLibrary.find(x=>JSON.stringify(x.session.ids)===JSON.stringify(state.session.ids)&&x.status!=='Completed');if(entry)state.session.libraryId=entry.id;}state.sourceExpanded=new Set();state.sourceOrganization=get('sourceOrganization',[]);state.lastRenderedPage=null;
 state.sourceDetailsId='';state.reviewSource='';state.printableExamUnlocked=false;
 state.premiumUntil=0;state.trialUntil=0;state.accessSource='Free';state.paymentFeedInitialized=false;
-state.config={...state.config,latestVersionCode:Math.max(32,Number(state.config.latestVersionCode)||0),latestVersionName:'2.11.0',updateUrl:publicConfig.apkDownloadUrl,currentVersionCode:32,currentVersionName:'2.11.0'};
-state.updateStatus={checking:!!window.NativeBridge,available:false,currentVersionCode:32,currentVersionName:'2.11.0',latestVersionCode:32,latestVersionName:'2.11.0'};
+state.config={...state.config,latestVersionCode:Math.max(33,Number(state.config.latestVersionCode)||0),latestVersionName:'2.12.0',updateUrl:publicConfig.apkDownloadUrl,currentVersionCode:33,currentVersionName:'2.12.0'};
+state.updateStatus={checking:!!window.NativeBridge,available:false,currentVersionCode:33,currentVersionName:'2.12.0',latestVersionCode:33,latestVersionName:'2.12.0'};
 const rankSubjectIds=[...new Set(playableQuestions.map(question=>question.subject))];
 state.rankProgress=migrateRankProgress(get('rankProgress',{}),rankSubjectIds);
 state.rankSessions=get('rankSessions',{});
@@ -127,7 +128,7 @@ document.addEventListener('click',event=>{
   const next=button.dataset.studySpace;
   if(!Object.hasOwn(STUDY_SPACES,next)||next===state.studySpace)return;
   archiveActiveQuiz();
-  state.studySpace=next;
+  resetReviewer();state.studySpace=next;state.quizBrowse={};state.renameQuizId=null;delete state.quizSetup.mixCounts;delete state.quizSetup.exactMix;delete state.quizSetup.quizName;
   put('studySpace',next);
   const pool=availableQuestions();
   state.quizSetup={...state.quizSetup,subjects:[...new Set(pool.map(q=>q.subject))],sources:[...new Set(pool.map(q=>q.sourceId))],type:'All'};
@@ -154,12 +155,12 @@ if(ownerEligible()&&fresh.length&&(!state.overlay||state.overlay==='notice'))sho
 },activationCodes(result){const x=JSON.parse(result);if(!ownerEligible()||(x.uid&&x.uid!==state.nativeUid))return;state.activationCodes=x.items||[];render()},resourcePicked(result){state.pickedResourceName=JSON.parse(result).fileName||'';render()},updateAvailable(result){state.updateInfo=JSON.parse(result);render()},operation(result){const x=JSON.parse(result);if(!x.error&&x.message==='Profile picture updated.'&&state.nativeUid)put(avatarKey(state.nativeUid),'photo');showNotice(x.message||x.error||'Done',x.error?'Could not complete':'Completed');if(window.NativeBridge&&!x.error){NativeBridge.loadAccountData();NativeBridge.loadSubmissions()}}});
 Object.assign(window.esasNative,{
   qrphCheckout(result){const x=JSON.parse(result);state.qrphBusy=false;if(x.error)showNotice(x.error,'QR Ph payment');else render()},
-  config(result){const x=JSON.parse(result);if(Array.isArray(x.sourceOrganization)){state.sourceOrganization=x.sourceOrganization;put('sourceOrganization',state.sourceOrganization);}state.config={...state.config,...x};if(Number(state.config.latestVersionCode||0)<32){state.config.latestVersionCode=32;state.config.latestVersionName='2.11.0';state.config.updateUrl=publicConfig.apkDownloadUrl}state.supportEnabled=x.gcashEnabled!==false;render()},
+  config(result){const x=JSON.parse(result);if(Array.isArray(x.sourceOrganization)){state.sourceOrganization=x.sourceOrganization;put('sourceOrganization',state.sourceOrganization);}state.config={...state.config,...x};if(Number(state.config.latestVersionCode||0)<33){state.config.latestVersionCode=33;state.config.latestVersionName='2.12.0';state.config.updateUrl=publicConfig.apkDownloadUrl}state.supportEnabled=x.gcashEnabled!==false;render()},
   updateStatus(result){const x=JSON.parse(result);state.updateStatus={...state.updateStatus,...x};if(x.available){state.updateInfo={versionCode:x.latestVersionCode,versionName:x.latestVersionName,releaseNotes:x.releaseNotes,updateUrl:x.updateUrl}}render()},
   updateAvailable(result){const x=JSON.parse(result);state.updateInfo=x;state.updateStatus={...state.updateStatus,checking:false,available:true,latestVersionCode:x.versionCode,latestVersionName:x.versionName,releaseNotes:x.releaseNotes,updateUrl:x.updateUrl};render()}
 });
 const subject=id=>subjects.find(s=>s.id===id)||subjects[0];
-const nav=[['home','⌂','Home'],['reviewer','▥','Reviewer'],['printable-exam','▧','Exam'],['quiz','play','Quiz'],['more','⋯','More']];
+const nav=[['home','⌂','Home'],['reviewer','▥','Reviewer'],['printable-exam','▧','Print'],['quiz','play','Quiz'],['more','⋯','More']];
 const badge=(s)=>`<span class="tag ${esc(s.toLowerCase())}">${esc(s)}</span>`;
 const brandSymbol='<img class="brand-symbol" src="./assets/brand/symbol.png" alt="">';
 const glyph=(icon,color='blue')=>`<span class="glyph ${color}">${uiIcon(icon)}</span>`;
@@ -167,18 +168,28 @@ function topbar(title='',back=null){return `<div class="topbar"><div class="row"
 function bottomNav(){return `<nav class="bottom-nav" aria-label="Main navigation">${nav.map(([id,icon,label])=>`<button class="nav-item ${navigationSection(state.page)===id?'active':''}" data-go="${id}" ${navigationSection(state.page)===id?'aria-current="page"':''}><b>${uiIcon(icon)}</b><span>${label}</span></button>`).join('')}</nav>`}
 function title(text,sub='',back=null){return `${topbar('',back)}<header class="page-heading"><h1>${esc(text)}</h1>${sub?`<p>${esc(sub)}</p>`:''}</header>`}
 function home(){
- const summary=studyOverview(spaceBank(),spaceQuizLibrary(),recordSpace(state.session)===state.studySpace?state.session:null);
- const resume=spaceQuizLibrary().find(x=>x.status!=='Completed');
+ const bank=spaceBank();
+ const library=spaceQuizLibrary().sort((a,b)=>(b.updatedAt||b.createdAt||0)-(a.updatedAt||a.createdAt||0));
+ const summary=studyOverview(bank,library,recordSpace(state.session)===state.studySpace?state.session:null);
+ const resume=library.find(x=>x.status!=='Completed');
  const session=resume?.session,question=session?questionIndex.get(session.ids[session.index||0]):null;
  const progress=session?Math.round(session.ids.filter(id=>Number.isInteger(session.answers?.[id])).length/Math.max(1,session.ids.length)*100):0;
  const access=state.accessSource==='Free trial'&&state.trialUntil>Date.now()?`Free trial until ${new Date(state.trialUntil).toLocaleString()}`:accessLabel(state.accessUntil);
  const premium=premiumAccess(),hour=new Date().getHours(),greeting=hour<12?'Good morning,':hour<18?'Good afternoon,':'Good evening,';
- const recentIds=[...new Set([...spaceQuizLibrary()].sort((a,b)=>(b.updatedAt||b.createdAt||0)-(a.updatedAt||a.createdAt||0)).flatMap(x=>(x.session?.ids||[]).map(id=>questionIndex.get(id)?.sourceId)).filter(Boolean))];
- const recent=recentIds.map(id=>sourceIndex.get(id)).filter(Boolean).slice(0,4);
- const sourcesToShow=recent.length?recent:spaceSources().slice(0,4);
+ const recentIds=new Set();
+ const spaceSourceIds=new Set(bank.map(q=>q.sourceId));
+ sources: for(const entry of library){
+  for(const id of entry.session.ids){
+   const sourceId=questionIndex.get(id)?.sourceId;
+   if(spaceSourceIds.has(sourceId)&&sourceIndex.has(sourceId))recentIds.add(sourceId);
+   if(recentIds.size===4)break sources;
+  }
+ }
+ const recent=Array.from(recentIds,id=>sourceIndex.get(id));
+ const sourcesToShow=recent.length?recent:sourceRegistry.filter(source=>spaceSourceIds.has(source.id)).slice(0,4);
+ const otherQuizzes=library.filter(entry=>entry!==resume).slice(0,2);
  return `${topbar()}${paymentAlert()}<header class="home-greeting"><h1>${greeting} ${esc(state.profileDetails.nickname||state.profileDetails.name||state.profile.name||'Learner')}</h1></header>
- <section class="membership-strip" aria-label="Subscription"><span class="premium-crown">${uiIcon('♛')}</span><div class="grow"><strong>ESAS Premium</strong><small>${premium?'Active membership':esc(access)}</small></div><button class="btn secondary" data-go="support" aria-label="${premium?'Manage subscription':'Upgrade your plan'}">${premium?'Manage':'View plans'} <span aria-hidden="true">›</span></button></section>
- <section class="continue-hero"><div class="continue-copy"><p class="overline">${session?'CONTINUE STUDYING':'NEXT SESSION'}</p><h2>${session?esc(question?subject(question.subject).name:session.category||'Your saved quiz'):'Topic practice'}</h2>${session?`<p>Question ${(session.index||0)+1} of ${session.ids.length}</p>`:''}${session?`<div class="continue-progress"><div class="meter"><i style="width:${progress}%"></i></div><span>${progress}%</span></div>`:''}</div><svg class="session-sketch" viewBox="0 0 112 106" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" aria-hidden="true">
+ <section class="continue-hero"><div class="continue-copy"><p class="overline">${session?'CONTINUE STUDYING':'START HERE'}</p><h2>${session?esc(resume.name||(question?subject(question.subject).name:savedQuizName(resume))):'Topic practice'}</h2>${session?`<p>Question ${(session.index||0)+1} of ${session.ids.length}</p>`:''}${session?`<div class="continue-progress"><div class="meter"><i style="width:${progress}%"></i></div><span>${progress}%</span></div>`:''}</div><svg class="session-sketch" viewBox="0 0 112 106" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" aria-hidden="true">
   <circle cx="56" cy="55" r="45" fill="currentColor" fill-opacity=".09" stroke="none"/>
   <g transform="rotate(-9 56 55)">
     <path d="M13 42v43q22-5 43 5 21-10 43-5V42" opacity=".55"/>
@@ -188,11 +199,18 @@ function home(){
   <path d="M54 5q1 13 13 14-12 1-13 14-1-13-13-14Q53 18 54 5Z" fill="currentColor"/>
   <path d="M91 8v12m-6-6h12M10 27v8m-4-4h8"/>
  </svg><button class="btn wide" ${resume?`data-open-quiz="${esc(resume.id)}"`:'data-go="practice"'}>${session?'Resume':'Start practice'} ${uiIcon('arrow')}</button></section>
- <div class="home-layout"><div><section class="progress-overview"><div class="section-head"><h2>Your progress</h2><button class="link-button" data-go="study-details">See details ›</button></div><div class="progress-open"><div class="accuracy-ring" role="img" aria-label="${summary.accuracy===null?'No answers yet':summary.accuracy+'% answer accuracy'}" style="--progress:${summary.accuracy||0}%"><div><strong>${summary.accuracy===null?'—':summary.accuracy+'%'}</strong><small>accuracy</small></div></div><div class="progress-copy"><p><strong>${summary.answered}</strong> questions answered</p><span>Studying ${summary.subjects} subject${summary.subjects===1?'':'s'}</span><small>From saved study sessions on this device</small></div></div></section>
- ${recommendationsView()}<section class="quick-shortcuts"><div class="section-head"><h2>Quick actions</h2><button class="link-button" data-go="more">All tools ›</button></div><div class="shortcut-strip">${[['practice','▣','Practice'],['quiz','play','Quiz'],['bookmarks','bookmark','Bookmarks'],['printable-exam','print','Print exams']].map(([go,icon,label])=>`<button class="shortcut" data-go="${go}"><span>${uiIcon(icon)}</span><strong>${label}</strong></button>`).join('')}</div></section>
+ <div class="home-layout"><div><section class="quick-shortcuts"><div class="section-head"><h2>Quick actions</h2><button class="link-button" data-go="more">All tools ›</button></div><div class="shortcut-strip">${[['practice','▣','Practice'],['quiz','play','Quiz'],['bookmarks','bookmark','Bookmarks'],['printable-exam','print','Print exams']].map(([go,icon,label])=>`<button class="shortcut" data-go="${go}"><span>${uiIcon(icon)}</span><strong>${label}</strong></button>`).join('')}</div></section>
+<section class="progress-overview"><div class="section-head"><h2>Your progress</h2><button class="link-button" data-go="study-details">Study Coach ›</button></div><dl class="home-stats">
+  <div><dt>Answered</dt><dd>${summary.answered.toLocaleString()}</dd></div>
+  <div><dt>Accuracy</dt><dd>${summary.accuracy===null?'—':summary.accuracy+'%'}</dd></div>
+  <div><dt>Subjects</dt><dd>${summary.subjects}</dd></div>
+ </dl>${recommendationsView()}</section>
+  ${otherQuizzes.length?`<section class="home-recent"><div class="section-head"><h2>Recent quizzes</h2><button class="link-button" data-go="quiz">See all ›</button></div>
+ ${otherQuizzes.map(entry=>`<button class="action-row" data-open-quiz="${esc(entry.id)}">${glyph(entry.status==='Completed'?'▣':'play','cyan')}<span class="grow"><strong>${esc(savedQuizName(entry))}</strong><small>${entry.session.ids.length} question${entry.session.ids.length===1?'':'s'} · ${esc(entry.status)}</small></span><span class="chev">›</span></button>`).join('')}</section>`:''}
  <div class="home-extra-tools">${[['rank','♛','Ranked practice'],['calculator','∑','Calculator'],['notes','▤','Study notes']].map(([go,icon,label])=>`<button class="link-button" data-go="${go}">${uiIcon(icon)} ${label}</button>`).join('')}</div></div>
  <aside class="home-community">${state.tournamentStatusError?'<p class="notice" role="status">Tournament connection unavailable. Please open tournaments and refresh.</p>':''}<section class="tournament-feature"><span class="trophy-art" aria-hidden="true">${uiIcon('🏆')}</span><div class="grow"><h2>${esc(state.tournamentStatus?.tournament?.title||'Tournament')}</h2><p>${state.tournamentStatus?.tournament?.status==='live'?'A tournament is in progress.':'Challenge yourself and compete.'}</p></div><button class="btn secondary" data-go="tournaments">View tournaments ›</button></section>
- <section class="recent-sources"><div class="section-head"><h2>${recent.length?'Recently used sources':'Explore sources'}</h2><button class="link-button" data-go="sources">See all ›</button></div>${sourcesToShow.map(source=>`<button class="action-row" data-source-details="${esc(source.id)}">${glyph('folder','cyan')}<span class="grow"><strong>${esc(source.title)}</strong><small>${esc(source.folderPath?.join(' · ')||source.kind||'Question source')}</small></span><span class="chev">›</span></button>`).join('')}</section></aside></div>`;
+ ${sourcesToShow.length?`<section class="recent-sources"><div class="section-head"><h2>${recent.length?'Recently used sources':'Explore sources'}</h2><button class="link-button" data-go="sources">See all ›</button></div>${sourcesToShow.map(source=>`<button class="action-row" data-source-details="${esc(source.id)}">${glyph('folder','cyan')}<span class="grow"><strong>${esc(source.title)}</strong><small>${esc(source.folderPath?.join(' · ')||source.kind||'Question source')}</small></span><span class="chev">›</span></button>`).join('')}</section>`:''} <section class="membership-strip" aria-label="Subscription"><span class="premium-crown">${uiIcon('♛')}</span><div class="grow"><strong>ESAS Premium</strong><small>${premium?'Active membership':esc(access)}</small></div><button class="btn secondary" data-go="support" aria-label="${premium?'Manage subscription':'Upgrade your plan'}">${premium?'Manage':'View plans'} <span aria-hidden="true">›</span></button></section>
+</aside></div>`;
 }
 function tile(icon,name,desc,go,color){return `<button class="tile" data-go="${go}">${glyph(icon,color)}<span class="tile-arrow" aria-hidden="true">${uiIcon('arrow')}</span><h3>${name}</h3><p>${desc}</p></button>`}
 function searchResults(){let q=state.search.toLowerCase();let found=subjects.filter(s=>s.name.toLowerCase().includes(q)||s.topics.some(t=>t.toLowerCase().includes(q)));return `<div class="section-head"><h2>Search results</h2></div>${found.map(s=>subjectRow(s)).join('')||'<div class="glass empty">No subjects found.</div>'}`}
@@ -201,58 +219,290 @@ function legacyReviewer(){
  const query=state.search.toLowerCase(),match=text=>String(text).toLowerCase().includes(query);
  let content='';
  if(state.filter==='Bookmarks')content=savedQuestionsView();
- else if(state.filter==='Favorites')content=state.lessonBookmarks.filter(item=>match(item.topic+' '+item.subjectName)).map(item=>`<button class="action-row" data-saved-lesson="${esc(item.key)}"><span class="grow"><strong>${esc(item.topic)}</strong><small>${esc(item.subjectName)} · Saved topic</small></span></button>`).join('')||'<div class="empty">No saved topics. Open a subject topic and choose Bookmark.</div>';
+ else if(state.filter==='Favorites')content=state.lessonBookmarks.filter(item=>spaceSubjects().some(s=>s.id===item.subject)&&match(item.topic+' '+item.subjectName)).map(item=>`<button class="action-row" data-saved-lesson="${esc(item.key)}"><span class="grow"><strong>${esc(item.topic)}</strong><small>${esc(item.subjectName)} · Saved topic</small></span></button>`).join('')||'<div class="empty">No saved topics. Open a subject topic and choose Bookmark.</div>';
  else if(state.filter==='Recent')content=[...spaceQuizLibrary()].sort((a,b)=>(b.updatedAt||b.createdAt||0)-(a.updatedAt||a.createdAt||0)).filter(item=>match(savedQuizName(item))).map(item=>`<button class="action-row" data-open-quiz="${esc(item.id)}"><span class="grow"><strong>${esc(savedQuizName(item))}</strong><small>${esc(item.status)} · ${item.session.ids.length} questions</small></span></button>`).join('')||'<div class="empty">No recent sessions. Start practice to build your history.</div>';
  else if(state.filter==='Resources')content=sources();
  return `${title('Reviewer library',state.filter,'reviewer')}<label class="search"><input aria-label="Search saved library" data-search="reviewer" value="${esc(state.search)}" placeholder="Search your library"></label><div class="chips">${['All','Favorites','Recent','Bookmarks','Resources'].map(f=>`<button class="pill ${state.filter===f?'active':''}" data-filter="${f}">${f}</button>`).join('')}</div><section data-reviewer-results>${content}</section>`;
 }
+function reviewerBookmarks(){
+ const visible=new Map(visibleQuestionBank().map(q=>[q.id,q])),term=state.search.trim().toLowerCase();
+ return state.bookmarks.map(id=>visible.get(id)).filter(q=>q&&[q.prompt,q.topic,subject(q.subject).name,sourceIndex.get(q.sourceId)?.title].join(' ').toLowerCase().includes(term));
+}
 function savedQuestionsView(){
- const allowed=new Set(visibleQuestionBank().map(q=>q.id)),query=state.search.toLowerCase();
- return state.bookmarks.map(id=>questionIndex.get(id)).filter(q=>q&&allowed.has(q.id)&&[q.prompt,q.topic].join(' ').toLowerCase().includes(query)).map(q=>`<button class="action-row" data-saved-question="${esc(q.id)}"><span class="grow"><strong>${esc(q.prompt)}</strong><small>${esc(subject(q.subject).name)} · Open saved question</small></span></button>`).join('')||'<div class="empty">No matching saved questions. Bookmark a question while reviewing or practicing.</div>';
+ const undo=state.rvUndo?'<div class="rv-line" role="status"><small>Bookmark removed</small><button class="link-button" data-rv-undo>Undo</button></div>':'';
+ return undo+(reviewerBookmarks().map(q=>`<div class="rv-line rv-bookmark"><button class="action-row rv-question" data-saved-question="${esc(q.id)}"><span class="grow"><strong>${esc(q.prompt)}</strong><small>${esc(subject(q.subject).name)} · ${esc(q.type)}</small></span></button><button class="rv-pin" aria-pressed="true" aria-label="Remove bookmark" data-rv-remove="${esc(q.id)}">★</button></div>`).join('')||'<div class="empty">No matching saved questions.</div>');
+}
+const reviewPrefsKey=()=>`reviewer.${state.nativeUid||'guest'}.${state.studySpace}`;
+function reviewerPrefs(){
+ const prefs=get(reviewPrefsKey(),{});
+ return {pins:Array.isArray(prefs?.pins)?prefs.pins:[],sort:prefs?.sort||'default'};
+}
+function pinControl(key,label,pins){
+ const pinned=pins.includes(key);
+ return `<button class="rv-pin" data-rv-pin="${esc(key)}" aria-pressed="${pinned}" aria-label="${pinned?'Unpin':'Pin'} ${esc(label)}">${pinned?'★':'☆'}</button>`;
 }
 function reviewer(){
  if(state.filter!=='All')return legacyReviewer();
- const sourceMode=state.reviewerTab==='sources',query=state.search.toLowerCase();
- const bank=visibleQuestionBank(),registry=sourceRegistry.filter(source=>bank.some(q=>q.sourceId===source.id));
- const counts=new Map();
+ const tab=state.reviewerTab||'subjects',sourceMode=tab==='sources',saved=tab==='saved';
+ const query=state.search.trim().toLocaleLowerCase(),{pins,sort}=reviewerPrefs();
+ const bank=visibleQuestionBank(),accessible=spaceSubjects(),scope=sourceMode?state.rvScope||'':'';
+ const grouped=new Map(),counts=new Map(),topics=new Map();
+ for(const q of bank){
+  if(scope&&q.subject!==scope)continue;
+  if(!grouped.has(q.sourceId))grouped.set(q.sourceId,[]);
+  grouped.get(q.sourceId).push(q);
+  if(!topics.has(q.subject))topics.set(q.subject,new Set());
+  topics.get(q.subject).add(q.topic);
+ }
  for(const q of availableQuestions())counts.set(q.subject,(counts.get(q.subject)||0)+1);
- const shown=registry.filter(source=>!query||[source.title,...(source.folderPath||[])].join(' ').toLowerCase().includes(query));
- const selected=(state.quizSetup.sources||[]).filter(id=>registry.some(s=>s.id===id));
- return `${title('Reviewer')}<button class="link-button question-link" data-go="question-search">${uiIcon("search")} Search question text</button><label class="search">${uiIcon('search')}<input aria-label="Search subjects or sources" placeholder="Search subjects or sources" data-search="reviewer" value="${esc(state.search)}"></label><div class="browse-tabs" role="group" aria-label="Browse material"><button data-reviewer-tab="subjects" aria-pressed="${!sourceMode}">${uiIcon('▥')} Subjects</button><button data-reviewer-tab="sources" aria-pressed="${sourceMode}">${uiIcon('folder')} Sources</button></div>
- <section data-reviewer-results>${sourceMode?`<div class="source-selection-summary"><div><strong>${selected.length} sources selected</strong><small>Select material for your next practice session.</small></div><button class="link-button" data-reviewer-clear>Clear all</button></div>${sourceTreeMarkup(shown,source=>{
-   const questions=bank.filter(q=>q.sourceId===source.id),selectedSource=selected.includes(source.id);
-   if(!questions.some(isScorableQuestion))return `<button class="subject-option source-browser-leaf" data-review-source="${esc(source.id)}" data-review-whole-source>${glyph('▧','cyan')}<span class="grow"><strong>${esc(source.title)}</strong><small>${questions.length} questions available to review</small></span><span aria-hidden="true">›</span></button>`;
-   return `<button class="subject-option source-browser-leaf ${selectedSource?'selected':''}" data-reviewer-source="${esc(source.id)}" aria-pressed="${selectedSource}">${glyph('▧','cyan')}<span class="grow"><strong>${esc(source.title)}</strong><small>${questions.length} accessible questions</small></span><span class="subject-check" aria-hidden="true">${selectedSource?'✓':'＋'}</span></button>`;
- },true)||'<div class="empty">No matching sources.</div>'}<button class="btn wide reviewer-start" data-reviewer-practice ${selected.length?'':'disabled'}>Start practice (${selected.length} sources) ›</button>`:`<div class="subject-browser">${spaceSubjects().filter(subject=>!query||[subject.name,...subject.topics].join(' ').toLowerCase().includes(query)).map(s=>subjectRow(s,counts.get(s.id)||0)).join('')||'<div class="empty">No matching subjects.</div>'}</div>`}
- </section><details class="reviewer-library-options"><summary>More from your library</summary><div class="chips">${['Favorites','Recent','Bookmarks','Resources'].map(f=>`<button class="pill" data-filter="${f}">${f}</button>`).join('')}</div><button class="link-button" data-go="bookmarks">Open saved questions ›</button></details>`;
+ const matches=text=>!query||text.toLocaleLowerCase().includes(query);
+ const byName=(a,b)=>(a.name||a.title).localeCompare(b.name||b.title,undefined,{numeric:true});
+ const ordered=(items,kind)=>items.filter(s=>!state.rvPinned||pins.includes(kind+s.id)).sort((a,b)=>
+  Number(pins.includes(kind+b.id))-Number(pins.includes(kind+a.id))||
+  (sort==='name'?byName(a,b):sort==='count'?size(b)-size(a):0));
+ const size=s=>sourceMode?grouped.get(s.id)?.length||0:counts.get(s.id)||0;
+ const sources=sourceRegistry.filter(s=>grouped.has(s.id));
+ const eligible=sources.filter(s=>grouped.get(s.id).some(isScorableQuestion));
+ const selected=eligible.filter(s=>state.quizSetup.sources.includes(s.id));
+ const shown=ordered(sources.filter(s=>(!state.rvSelected||state.quizSetup.sources.includes(s.id))&&matches([s.title,...(s.folderPath||[])].join(' '))),'source:');
+ const rows=ordered(accessible.filter(s=>matches([s.name,s.id,...s.topics,...(topics.get(s.id)||[])].join(' '))),'subject:');
+ const leaf=s=>{
+  const questions=grouped.get(s.id),active=state.quizSetup.sources.includes(s.id);
+  return `<div class="rv-source">
+   <div class="rv-line"><button class="action-row source-browser-leaf" data-review-source="${esc(s.id)}" data-review-whole-source>
+    <span class="grow"><strong>${esc(s.title)}</strong><small>${questions.length} questions · Browse ›</small></span></button>
+    ${pinControl('source:'+s.id,s.title,pins)}</div>
+   <div class="rv-line"><button class="link-button" data-source-details="${esc(s.id)}">Details</button>
+   ${questions.some(isScorableQuestion)?`<button class="rv-select" data-reviewer-source="${esc(s.id)}" aria-pressed="${active}">${active?'✓ Selected':'+ Select'}</button>`:'<small>Review only</small>'}</div>
+  </div>`;
+ };
+ const flat=query||state.rvPinned||state.rvSelected||scope||sort!=='default'||state.rvFlat;
+ const sourceView=()=>`<div class="rv-controls"><select aria-label="Filter sources by subject" data-rv-scope><option value="">All subjects</option>${accessible.map(s=>`<option value="${esc(s.id)}" ${scope===s.id?'selected':''}>${esc(s.name)}</option>`).join('')}</select>
+  <button class="link-button" data-rv-flat>${flat?'Folders':'List view'}</button></div>
+  <div class="rv-line rv-bulk"><button class="rv-select" data-rv-selected aria-pressed="${!!state.rvSelected}">${selected.length} source${selected.length===1?'':'s'} selected</button>
+ ${!state.rvSelected&&shown.length?'<button class="link-button" data-rv-all>Select all</button>':''}<button class="link-button" data-reviewer-clear>Clear all</button></div>
+  <button class="btn wide reviewer-start" data-reviewer-practice ${selected.length?'':'disabled'}>Practice selected (${selected.length}) ›</button>
+  ${shown.length?flat?shown.map(leaf).join(''):sourceTreeMarkup(shown,leaf,true):'<div class="empty">No matching sources.</div>'}`;
+ const subjectsView=()=>`<div class="subject-browser">${rows.map(s=>`<div class="rv-line">${subjectRow(s,counts.get(s.id)||0)}${pinControl('subject:'+s.id,s.name,pins)}</div>`).join('')||'<div class="empty">No matching subjects.</div>'}</div>`;
+ const savedTopics=state.lessonBookmarks.filter(t=>topics.get(t.subject)?.has(t.topic)&&matches(t.topic+' '+t.subjectName));
+ return `${title('Reviewer')}
+ <div class="rv-tabs" role="group" aria-label="Browse material">
+ ${[['subjects','Subjects'],['sources','Sources'],['questions','Questions'],['saved','Saved']].map(([id,label])=>`<button ${id==='questions'?'data-go="question-search"':`data-reviewer-tab="${id}"`} aria-pressed="${tab===id}">${label}</button>`).join('')}</div>
+ <label class="search">${uiIcon('search')}<input aria-label="Search subjects or sources" placeholder="${sourceMode?'Search sources and folders':saved?'Search saved items':'Search subjects and topics'}" data-search="reviewer" value="${esc(state.search)}"></label>
+ ${saved?'':`<div class="rv-controls"><select data-rv-sort aria-label="Sort materials">${[['default','Default order'],['name','Name A–Z'],['count','Most questions']].map(([id,name])=>`<option value="${id}" ${sort===id?'selected':''}>${name}</option>`).join('')}</select><button class="rv-select" data-rv-pinned aria-pressed="${!!state.rvPinned}">★ Pinned</button></div>`}
+ <section data-reviewer-results>${saved?`<h2 class="rv-label">Topics · ${savedTopics.length}</h2>${savedTopics.map(t=>`<button class="action-row" data-saved-lesson="${esc(t.key)}"><span class="grow"><strong>${esc(t.topic)}</strong><small>${esc(t.subjectName)}</small></span>›</button>`).join('')}<h2 class="rv-label">Bookmarked questions</h2>${savedQuestionsView()}`:sourceMode?sourceView():subjectsView()}</section>
+ <details class="reviewer-library-options"><summary>More from your library</summary><div class="chips">${['Favorites','Recent','Bookmarks','Resources'].map(f=>`<button class="pill" data-filter="${f}">${f}</button>`).join('')}</div><button class="link-button" data-go="bookmarks">Open saved questions ›</button></details>`;
 }
+function resetReviewFilters(){
+ Object.assign(state,{libraryQuery:'',librarySubject:'',librarySource:'',libraryTopic:'',libraryType:'',libraryMarked:'',libraryPage:0,questionSearchScroll:0});
+}
+function resetReviewer(){
+ resetReviewFilters();
+ Object.assign(state,{rvScope:'',rvPinned:false,rvFlat:false,rvSelected:false,rvUndo:null,rvReturn:null,rvList:null,reviewerTab:'subjects',libraryBack:'reviewer',rvQuery:''});
+}
+function locateReview(q,rows,back){
+ state.rvReturn=back;
+ state.rvList=rows.map(item=>item.id);
+ state.reviewIndex=Math.max(0,state.rvList.indexOf(q.id));
+ state.reviewSource=q.sourceId;state.subject=q.subject;
+ state.reviewReveal=false;state.reviewTopic='All';
+ go('question-library');
+}
+function runQuestionSearch(form){
+ const data=new FormData(form);
+ state.libraryQuery=String(data.get('query')||'');
+ state.librarySource=String(data.get('source')||'');
+ state.librarySubject=String(data.get('subject')||'');
+ state.libraryType=String(data.get('type')||'');
+ state.libraryPage=0;state.questionSearchScroll=0;
+}
+document.addEventListener('input',event=>{
+ if(event.target.form?.id!=='question-search-form'||event.target.name!=='query')return;
+ runQuestionSearch(event.target.form);
+ document.querySelector('[data-question-results]').innerHTML=questionResults(visibleQuestionBank());
+});
+document.addEventListener('change',event=>{
+ const input=event.target;
+ if(input.dataset?.rvSort!==undefined){
+  if(!put(reviewPrefsKey(),{...reviewerPrefs(),sort:input.value}))return showNotice('Could not save sort order.');
+  render();
+ }else if(input.dataset?.rvScope!==undefined){
+  state.rvScope=input.value;state.rvSelected=false;render();
+ }else if(input.form?.id==='question-search-form'&&input.tagName==='SELECT'){
+  runQuestionSearch(input.form);
+  if(input.name==='subject'){state.librarySource='';state.libraryTopic='';}
+  render();
+ }else if(input.dataset?.rvJump!==undefined){
+  const n=Number(input.value),length=reviewQuestions().length;
+  if(!Number.isInteger(n)||n<1||n>length){input.value=state.reviewIndex+1;return;}
+  state.reviewIndex=n-1;state.reviewReveal=false;render();
+ }
+});
+document.addEventListener('click',event=>{
+ const el=event.target.closest('[data-rv-selected],[data-rv-all],[data-rv-remove],[data-rv-undo],[data-rv-pin],[data-rv-pinned],[data-rv-flat],[data-rv-browse],[data-rv-practice],[data-rv-marked],[data-rv-reset],[data-rv-topic-clear]');
+ if(!el)return;
+ event.preventDefault();event.stopImmediatePropagation();
+ const data=el.dataset;
+ if(data.rvRemove){
+  const index=state.bookmarks.indexOf(data.rvRemove);
+  if(index<0)return;
+  state.rvUndo={id:data.rvRemove,index};
+  state.bookmarks=state.bookmarks.filter(id=>id!==data.rvRemove);
+  put('bookmarks',state.bookmarks);
+ }else if(data.rvUndo!==undefined&&state.rvUndo){
+  const {index,id}=state.rvUndo;
+  if(!state.bookmarks.includes(id)){
+   state.bookmarks=[...state.bookmarks];state.bookmarks.splice(index,0,id);
+   put('bookmarks',state.bookmarks);
+  }
+  state.rvUndo=null;
+ }else if(data.rvSelected!==undefined)state.rvSelected=!state.rvSelected;
+ else if(data.rvAll!==undefined){
+  const shown=[...document.querySelectorAll('[data-reviewer-source]')].map(button=>button.dataset.reviewerSource);
+  state.quizSetup.sources=[...new Set([...state.quizSetup.sources,...shown])];
+ }else if(data.rvPin){
+  const prefs=reviewerPrefs(),pins=new Set(prefs.pins);
+  if(pins.has(data.rvPin))pins.delete(data.rvPin);else pins.add(data.rvPin);
+  if(!put(reviewPrefsKey(),{...prefs,pins:[...pins]}))return showNotice('Could not save pins.');
+  if(state.reviewerTab==='sources')state.rvFlat=true;
+ }else if(data.rvPinned!==undefined)state.rvPinned=!state.rvPinned;
+ else if(data.rvFlat!==undefined){
+  if(state.rvFlat||state.rvSelected||state.search||state.rvScope||state.rvPinned||reviewerPrefs().sort!=='default'){
+   state.rvFlat=false;state.rvSelected=false;state.rvScope='';state.rvPinned=false;state.search='';
+   put(reviewPrefsKey(),{...reviewerPrefs(),sort:'default'});
+  }else state.rvFlat=true;
+ }else if(data.rvBrowse!==undefined){
+  resetReviewFilters();state.librarySubject=state.subject;state.libraryBack=state.page;
+  if(state.page==='lesson')state.libraryTopic=state.topic;
+  go('question-search');return;
+ }else if(data.rvPractice!==undefined){
+  const pool=availableQuestions().filter(q=>q.subject===state.subject);
+  if(!pool.length)return;
+  Object.assign(state.quizSetup,{subjects:[state.subject],sources:[...new Set(pool.map(q=>q.sourceId))],type:'All'});
+  delete state.quizSetup.topic;go('practice');return;
+ }else if(data.rvMarked!==undefined){state.libraryMarked=data.rvMarked;state.libraryPage=0;}
+ else if(data.rvTopicClear!==undefined){state.libraryTopic='';state.libraryPage=0;}
+ else if(data.rvReset!==undefined)resetReviewFilters();
+ render();
+},true);
 document.addEventListener('click',event=>{
  const target=event.target.closest('[data-reviewer-tab],[data-reviewer-source],[data-reviewer-clear],[data-reviewer-practice]');if(!target)return;
- if(target.dataset.reviewerTab){if(state.reviewerTab!==target.dataset.reviewerTab)state.sourceExpanded.clear();state.reviewerTab=target.dataset.reviewerTab;state.search='';render();return;}
- if(target.hasAttribute('data-reviewer-clear')){state.quizSetup.sources=[];render();return;}
+ if(target.dataset.reviewerTab){if(state.reviewerTab!==target.dataset.reviewerTab)state.sourceExpanded.clear();state.reviewerTab=target.dataset.reviewerTab;state.rvPinned=false;state.rvSelected=false;state.search='';render();return;}
+ if(target.hasAttribute('data-reviewer-clear')){
+  const scoped=new Set(availableQuestions().filter(q=>!state.rvScope||state.rvScope===q.subject).map(q=>q.sourceId));
+  state.quizSetup.sources=state.rvScope?state.quizSetup.sources.filter(id=>!scoped.has(id)):[];
+  state.rvSelected=false;render();return;
+ }
  if(target.dataset.reviewerSource){const ids=new Set(state.quizSetup.sources||[]),id=target.dataset.reviewerSource;ids.has(id)?ids.delete(id):ids.add(id);state.quizSetup.sources=[...ids];render();return;}
- if(target.hasAttribute('data-reviewer-practice')){delete state.quizSetup.topic;const pool=availableQuestions().filter(q=>state.quizSetup.sources.includes(q.sourceId));if(!pool.length){showNotice('The selected sources have no questions eligible for scoring. You can still browse their questions in the reviewer.','No scored questions');return;}state.quizSetup.subjects=[...new Set(pool.map(q=>q.subject))];state.quizSetup.type='All';go('practice');}
+ if(target.hasAttribute('data-reviewer-practice')){delete state.quizSetup.topic;const pool=availableQuestions().filter(q=>(!state.rvScope||q.subject===state.rvScope)&&state.quizSetup.sources.includes(q.sourceId));if(!pool.length){showNotice('The selected sources have no questions eligible for scoring. You can still browse their questions in the reviewer.','No scored questions');return;}state.quizSetup.subjects=[...new Set(pool.map(q=>q.subject))];state.quizSetup.sources=[...new Set(pool.map(q=>q.sourceId))];state.quizSetup.type='All';go('practice');}
 });
+function reviewOverview(bank){
+ const solving=bank.filter(q=>q.type==='Solving').length,terms=bank.filter(q=>q.type==='Terminology').length;
+ return `<dl class="home-stats rv-stats"><div><dt>Questions</dt><dd>${bank.length}</dd></div><div><dt>Terms</dt><dd>${terms}</dd></div><div><dt>Solving</dt><dd>${solving}</dd></div></dl>`;
+}
 function subjectDetail(){
  const item=subject(state.subject),bank=visibleQuestionBank().filter(q=>q.subject===item.id);
- const topics=[...new Set([...item.topics,...bank.map(q=>q.topic)])];
- return `${title(item.name,'SUBJECT OVERVIEW','reviewer')}<div class="glass pad"><strong>${bank.length} accessible source questions</strong><p class="small muted">${bank.filter(isScorableQuestion).length} available for scored practice</p></div><button class="action-row" data-go="question-sources"><span class="grow"><strong>Browse source questions</strong><small>Source references and available answer keys</small></span></button><div class="chips">${['Lessons','Formulas','Solved Examples','Flashcards','Resources'].map(t=>`<button class="pill ${state.lessonTab===t?'active':''}" data-tab="${t}">${t}${t==='Resources'?'':' · 0 published'}</button>`).join('')}</div>${state.lessonTab==='Resources'?sources():`<p class="notice">${esc(state.lessonTab)}: coming soon. Source questions are available now.</p>${topics.map(t=>`<button class="action-row" data-topic="${esc(t)}"><span class="grow"><strong>${esc(t)}</strong><small>${bank.filter(q=>q.topic===t).length} source questions · Open topic</small></span></button>`).join('')}`}`;
+ const topics=new Map();
+ for(const q of bank)if(q.topic)topics.set(q.topic,(topics.get(q.topic)||0)+1);
+ return `${title(item.name,'','reviewer')}${reviewOverview(bank)}
+ <div class="rv-actions"><button class="btn" data-rv-browse>Browse questions</button><button class="btn secondary" data-rv-practice ${bank.some(isScorableQuestion)?'':'disabled'}>Practice</button></div>
+ <button class="action-row" data-go="question-sources">${glyph('folder','cyan')}<span class="grow"><strong>Browse source questions</strong><small>${new Set(bank.map(q=>q.sourceId)).size} sources · ${bank.filter(isScorableQuestion).length} eligible for practice</small></span>›</button>
+ <div class="section-head"><h2>Topics</h2><small>${topics.size}</small></div>
+ ${[...topics].map(([topic,n])=>`<button class="action-row" data-topic="${esc(topic)}"><span class="grow"><strong>${esc(topic)}</strong><small>${n} source questions · Open topic</small></span><span>${state.lessonBookmarks.some(t=>t.subject===item.id&&t.topic===topic)?'★':'›'}</span></button>`).join('')||'<p class="empty">No accessible topics yet.</p>'}`;
 }
-function questionLibrary(){
-  let all=questionBank.filter(q=>q.subject===state.subject),topics=[...new Set(all.map(q=>q.topic))],qs=all.filter(q=>state.reviewTopic==='All'||q.topic===state.reviewTopic),i=Math.min(state.reviewIndex,qs.length-1),q=qs[i];
-  if(!q)return `${title('Question bank',subject(state.subject).name,'subject')}<div class="glass empty">No imported questions in this topic.</div>`;
-  const revealed=state.reviewReveal?((q.quality!=='ready'||!Number.isInteger(q.answer))?`<div class="notice"><strong>Answer pending review.</strong><br>${esc(q.sourceNote||'This item is excluded from scored quizzes until its source conflict is resolved.')}</div>`:`<p><strong>Answer: ${'ABCD'[q.answer]} · ${esc(q.choices[q.answer])}</strong></p><p class="small muted">Answer basis: ${esc(q.answerSource)}</p>${explanationView(q)}${sourceNote(q)?`<div class="notice">Source note: ${esc(sourceNote(q))}</div>`:''}`):'';
-  const source=sourceRegistry.find(item=>item.id===q.sourceId);
-  return `${title('Question bank',subject(state.subject).name,'subject')}<div class="chips">${['All',...topics].map(t=>`<button class="pill ${state.reviewTopic===t?'active':''}" data-review-topic="${esc(t)}">${esc(t)}</button>`).join('')}</div><div class="row between"><span class="small muted">Question ${i+1} of ${qs.length} · ${esc(q.type)}</span><button class="link-button" data-action="bookmark-review">${state.bookmarks.includes(q.id)?'★ Saved':'☆ Bookmark'}</button></div><div class="glass pad" style="margin-top:12px"><span class="tag">${esc(q.section)} · #${q.number}</span><h2>${esc(q.prompt)}</h2><button class="link-button" data-question-note="${esc(q.id)}">Create note about this question</button>${questionMediaHtml(q)}${q.choices.map((choice,index)=>`<div class="choice"><span class="choice-letter">${'ABCD'[index]}</span><span>${esc(choice)}</span></div>`).join('')}<div class="softline"></div><button class="btn secondary wide" data-action="reveal-review">${state.reviewReveal?'Hide answer':'Show answer'}</button>${revealed}</div><button class="source-inline-link" data-source-details="${esc(q.sourceId)}">${esc(source?.title||q.sourceId)} · PDF page ${esc(q.pdfPages?.join('–')||q.pdfPage)} · View details</button><div class="row"><button class="btn secondary grow" data-review-nav="prev" ${i===0?'disabled':''}>← Previous</button><button class="btn grow" data-review-nav="next" ${i===qs.length-1?'disabled':''}>Next →</button></div>`;
+function lesson(){
+ const item=subject(state.subject),topic=state.topic||item.topics[0],key=item.id+'::'+topic;
+ const saved=state.lessonBookmarks.some(t=>t.key===key);
+ const bank=visibleQuestionBank().filter(q=>q.subject===item.id&&q.topic===topic);
+ return `${title(topic,item.name,'subject')}${reviewOverview(bank)}
+ <div class="rv-actions"><button class="btn" data-topic-practice ${bank.some(isScorableQuestion)?'':'disabled'}>Practice this topic</button>
+ <button class="btn secondary" data-action="save-lesson" aria-pressed="${saved}">${saved?'★ Saved':'☆ Bookmark'}</button></div>
+ <div class="section-head"><h2>Questions</h2><button class="link-button" data-rv-browse>View all ›</button></div>
+ ${bank.slice(0,5).map(q=>questionResult(q)).join('')||'<div class="empty">No accessible questions.</div>'}`;
 }
-
-function lesson(){let s=subject(state.subject),topic=state.topic||s.topics[0],key=`${s.id}::${topic}`,saved=state.lessonBookmarks.some(item=>item.key===key);return `${title(topic,s.name,'subject')}<div class="glass pad stack"><div class="eyebrow">${esc(state.lessonTab.toUpperCase())}</div><h2>Learning space · Coming soon</h2><p class="muted">This topic is ready for verified lessons, formulas, worked examples, flashcards and approved references. Imported source questions are available in the subject question bank. Full lessons and worked examples will be added in later batches.</p><div class="notice">Question records show their source page and answer basis; lesson text is still being developed.</div><div class="row"><button class="btn" data-topic-practice>Practice this topic</button><button class="btn secondary" data-action="save-lesson">${saved?'★ Saved':'☆ Bookmark'}</button></div></div>`}
 function sourceCard(source,kind=source.kind){return `<button type="button" class="source-detail-card glass pad" data-source-details="${esc(source.id)}"><div class="row between"><span class="tag">${esc(kind)}</span><span class="small muted">${source.pages?`${source.pages} pages`:'Page count not recorded'}</span></div><h3>${esc(source.title)}</h3><p class="small muted">${esc(source.status)}</p><span class="source-detail-link">View source details ›</span></button>`}
 function sources(){return `<div class="stack">${spaceSources().map(source=>sourceCard(source)).join('')}</div>`}
-function quizHome(){const total=availableQuestions().length;return `${title('Quiz')}<button class="link-button question-link" data-go="attempt-history">${uiIcon("↻")} Completed attempt history</button>${savedQuizLibraryView(spaceQuizLibrary(),{sort:state.quizPreferences.sort,renameId:state.renameQuizId})}<div class="glass hero"><h2>${total.toLocaleString()} practice question${total===1?'':'s'}</h2>${total?'<button class="btn wide" data-go="quiz-setup">Create a quiz →</button>':'<p class="muted small">No practice questions available in this space yet.</p>'}</div><div class="section-head"><h2>Explore quizzes</h2></div>${[['Topic Quiz','Practice by subject'],['Mock Exam','Mix subjects and sources'],['Previous Exams','Choose an individual RSU exam'],['Custom Quiz','Choose your settings'],['Results & History','Review your last attempt'],['Bookmarks','Saved questions']].map(([name,desc])=>`<button class="action-row" data-quiz-category="${name}">${glyph('▣','blue')}<span class="grow"><strong>${name}</strong><small>${desc}</small></span><span class="chev">›</span></button>`).join('')}`}
+function quizLibraryOptions(){
+ return {...state.quizBrowse,sort:state.quizPreferences.sort,renameId:state.renameQuizId};
+}
+function quizHome(){
+ const total=availableQuestions().length;
+ return `${title('Quiz')}<div class="glass hero quiz-create"><h2>${total.toLocaleString()} practice question${total===1?'':'s'}</h2>
+ ${total?'<button class="btn wide" data-go="quiz-setup">Create a quiz →</button>':'<p class="muted small">No practice questions available in this space yet.</p>'}</div>
+ <div class="quiz-shortcuts"><button data-go="practice">${uiIcon('play')} Practice</button><button data-go="bookmarks">${uiIcon('bookmark')} Bookmarks</button><button data-go="study-details">Study Coach ›</button></div>
+ <details class="quiz-modes"><summary>Quiz modes</summary>
+ ${[['Topic Quiz','Practice by subject'],['Mock Exam','Mix subjects and sources'],['Previous Exams','Choose an individual RSU exam'],['Custom Quiz','Choose your settings'],['Results & History','Review your last attempt']].map(([name,desc])=>`<button class="action-row" data-quiz-category="${name}">${glyph('▣','blue')}<span class="grow"><strong>${name}</strong><small>${desc}</small></span><span class="chev">›</span></button>`).join('')}</details>
+ ${savedQuizLibraryView(spaceQuizLibrary(),quizLibraryOptions())}`;
+}
+function quizMixPanel(setup,pool){
+ const limits=[...quizMixLimits(pool,setup.subjects)];
+ const sizes=spreadItems(normalizeQuizCount(setup.count,pool.length),limits.map(([,pair])=>pair[0]+pair[1]));
+ setup.mixCounts??={};
+ return `<section class="print-mix quiz-mix"><div class="print-head"><h3>Question mix</h3><button type="button" class="link-button" data-quiz-even>Split evenly</button></div>
+ ${limits.map(([id,max],i)=>{
+  const row=setup.mixCounts[id]??spreadItems(sizes[i],max);
+  if(pool.length)setup.mixCounts[id]=row;
+  return `<div class="print-subject"><div class="print-head"><strong>${esc(subject(id).name)}</strong><span data-mix-subtotal></span></div>
+   <div class="exam-builder-grid">${MIX_TYPES.map((type,j)=>`<label class="field">${type}
+    <input type="number" inputmode="numeric" min="0" max="${max[j]}" step="1" required data-mix-id="${esc(id)}" data-mix-index="${j}" value="${esc(row[j]??'')}" aria-label="${esc(subject(id).name)} ${type}"><small>${max[j]} available</small>
+   </label>`).join('')}</div></div>`;
+ }).join('')}
+ <p data-mix-summary role="status"></p></section>`;
+}
+function refreshQuizTotals(){
+ const root=document.querySelector('.quiz-build');
+ if(!root?.querySelector)return;
+ const setup=state.quizSetup,button=root.querySelector('[data-action="start-quiz"]');
+ let terms=0,solving=0,invalid=false,estimate='';
+ const rows=root.querySelectorAll('.quiz-mix .print-subject');
+ if(setup.exactMix){
+  for(const row of rows){
+   const [t,s]=[...row.querySelectorAll('[data-mix-id]')].map(input=>{
+    const bad=!input.validity.valid;
+    input.setAttribute('aria-invalid',String(bad));invalid||=bad;
+    return Number(input.value)||0;
+   });
+   row.querySelector('[data-mix-subtotal]').textContent=(t+s)+' items';
+   terms+=t;solving+=s;
+  }
+  root.querySelector('[data-mix-summary]').textContent=invalid?'Check the highlighted counts.':`${terms} terms + ${solving} solving = ${terms+solving} items`;
+  button.disabled=invalid||!terms&&!solving;
+ }else{
+  const input=root.querySelector('#quiz-count');
+  button.disabled=!Number(input.dataset.available)||!input.validity.valid;
+  input.setAttribute('aria-invalid',String(!input.validity.valid));
+  const count=normalizeQuizCount(input.value,Number(input.max));
+  if(setup.type==='Terminology')terms=count;
+  else if(setup.type==='Solving')solving=count;
+  else{
+   const maxSolve=Math.min(count,Number(input.dataset.solving));
+   const minSolve=Math.max(0,count-(Number(input.dataset.available)-Number(input.dataset.solving)));
+   if(maxSolve===minSolve){terms=count-minSolve;solving=minSolve;}
+   else estimate=`${count+3*minSolve}–${count+3*maxSolve} min · depends on the drawn items`;
+  }
+ }
+ const timer=root.querySelector('[data-quiz-duration]');
+ if(timer){
+  const minutes=terms*questionMinutes('Terminology')+solving*questionMinutes('Solving');
+  timer.textContent=button.disabled?'':minutes?`${minutes} min total`:estimate;
+ }
+}
+function quizSwitch(action,label,on,help=''){
+ return `<div class="switch-row"><div><strong>${label}</strong>${help?`<div class="small muted">${help}</div>`:''}</div>
+ <button class="toggle ${on?'on':''}" role="switch" aria-label="${label}" aria-checked="${on}" data-action="${action}"></button></div>`;
+}
+function quizOptions(setup,pool,desired){
+ return `${quizSwitch('mix-toggle','Exact mix by subject',!!setup.exactMix,'Set terminology and solving counts')}
+ ${setup.exactMix?quizMixPanel(setup,pool):`${quizTypePicker()}<label class="field">Number of questions<input id="quiz-count" type="number" inputmode="numeric" required data-available="${pool.length}" data-solving="${pool.filter(q=>q.type==='Solving').length}" min="1" max="${Math.max(1,pool.length)}" value="${desired}"><small>Up to ${pool.length} available</small></label>`}
+ ${quizSwitch('practice-toggle','Practice mode',setup.practice,'Check answers as you go')}
+ ${setup.practice?'':quizSwitch('timer-toggle','Countdown timer',setup.timer,'1 min per term · 4 min per solving item')}
+ ${setup.timer&&!setup.practice?'<div class="quiz-clock"><strong data-quiz-duration></strong><small>Time continues when you leave. Answers submit at zero.</small></div>':''}
+ ${quizSwitch('random-toggle','Randomize questions',setup.random)}
+ ${quizSwitch('choice-shuffle-toggle','Shuffle choices',setup.shuffleChoices)}`;
+}
 
 function quizTypePicker(){return `<fieldset class="subject-picker"><legend>Question type</legend><div class="row" role="group" aria-label="Question type">${['All','Terminology','Solving'].map(type=>`<button type="button" class="pill ${state.quizSetup.type===type?'active':''}" data-quiz-type="${type}" aria-pressed="${state.quizSetup.type===type}">${type}</button>`).join('')}</div></fieldset>`;}
-function quizSetup(){let s=state.quizSetup,availableSubjects=spaceSubjects().filter(x=>playableQuestions.some(q=>inSpace(q)&&q.subject===x.id)),selected=normalizeSelectedSubjects(s.subjects??s.subject,availableSubjects.map(x=>x.id));s.subjects=selected;delete s.subject;let matches=filterQuizQuestions(playableQuestions,s),allSelected=selected.length===availableSubjects.length;let countFor=id=>playableQuestions.filter(q=>q.subject===id&&(s.source==='all'||q.sourceId===s.source)&&(s.type==='All'||q.type===s.type)).length;return `${title(state.quizCategory,'QUIZ SETUP','quiz')}<div class="glass pad"><fieldset class="subject-picker"><legend>Subjects</legend><button type="button" class="subject-option all ${allSelected?'selected':''}" data-quiz-subject="all" aria-pressed="${allSelected}"><span><strong>All available subjects</strong><small>${playableQuestions.filter(q=>(s.source==='all'||q.sourceId===s.source)&&(s.type==='All'||q.type===s.type)).length} questions with current filters</small></span><span class="subject-check">${allSelected?'✓':'＋'}</span></button><div class="subject-option-grid">${availableSubjects.map(x=>{let active=selected.includes(x.id);return `<button type="button" class="subject-option ${active?'selected':''}" data-quiz-subject="${x.id}" aria-pressed="${active}"><span><strong>${esc(x.name)}</strong><small>${countFor(x.id)} available</small></span><span class="subject-check">${active?'✓':'＋'}</span></button>`}).join('')}</div></fieldset><div class="notice quiz-availability"><strong>${selected.length} subject${selected.length===1?'':'s'} selected · ${matches.length} matching questions</strong><span>${selected.map(id=>esc(subject(id).name)).join(' · ')}</span></div><label class="field">Source<select id="quiz-source"><option value="all">All initial sources</option>${sourceRegistry.map(x=>`<option value="${x.id}" ${s.source===x.id?'selected':''}>${esc(x.title)}</option>`).join('')}</select></label>${!setup.practice?`<fieldset class="subject-picker"><legend>Timed quiz presets</legend><div class="timed-presets">${TIMED_PRESETS.map(p=>`<button type="button" class="btn secondary" data-timed-preset="${p.id}">${p.label}</button>`).join('')}</div><p class="footnote">Countdown continues when you leave. At zero, saved answers are graded and skipped items are marked Unanswered. Custom sets allow 90 seconds per term and 4½ minutes per solving item.</p></fieldset>`:''}${quizTypePicker()}<label class="field">Number of questions<select id="quiz-count">${[5,10,20,40,80,100].map(n=>`<option value="${n}" ${s.count===n?'selected':''}>Up to ${n}</option>`).join('')}</select></label><div class="switch-row"><div><strong>Practice mode</strong><div class="small muted">Show correct and incorrect answers immediately</div></div><button class="toggle ${s.practice?'on':''}" data-action="practice-toggle" aria-label="Toggle practice mode"></button></div><div class="switch-row"><div><strong>Countdown timer</strong><div class="small muted">Auto-submit when time runs out</div></div><button class="toggle ${s.timer?'on':''}" data-action="timer-toggle" aria-label="Toggle timer"></button></div><div class="switch-row"><div><strong>Randomize questions</strong></div><button class="toggle ${s.random?'on':''}" data-action="random-toggle" aria-label="Toggle question order"></button></div><div class="switch-row"><div><strong>Shuffle choices</strong><div class="small muted">Off by default for source exams</div></div><button class="toggle ${s.shuffleChoices?'on':''}" data-action="choice-shuffle-toggle" aria-label="Toggle choice shuffle"></button></div><button class="btn wide" data-action="start-quiz" ${matches.length?'':'disabled'}>Start ${esc(state.quizCategory)} →</button><p class="footnote">Questions are drawn only from the selected subjects. A single selected subject works exactly like the original flow.</p></div>`}
+function quizSetup(){let s=state.quizSetup,availableSubjects=spaceSubjects().filter(x=>playableQuestions.some(q=>inSpace(q)&&q.subject===x.id)),selected=normalizeSelectedSubjects(s.subjects??s.subject,availableSubjects.map(x=>x.id));s.subjects=selected;delete s.subject;let matches=filterQuizQuestions(playableQuestions,s),allSelected=selected.length===availableSubjects.length;let countFor=id=>playableQuestions.filter(q=>q.subject===id&&(s.source==='all'||q.sourceId===s.source)&&(s.type==='All'||q.type===s.type)).length;return `${title(state.quizCategory,'QUIZ SETUP','quiz')}<div class="glass pad"><fieldset class="subject-picker"><legend>Subjects</legend><button type="button" class="subject-option all ${allSelected?'selected':''}" data-quiz-subject="all" aria-pressed="${allSelected}"><span><strong>All available subjects</strong><small>${playableQuestions.filter(q=>(s.source==='all'||q.sourceId===s.source)&&(s.type==='All'||q.type===s.type)).length} questions with current filters</small></span><span class="subject-check">${allSelected?'✓':'＋'}</span></button><div class="subject-option-grid">${availableSubjects.map(x=>{let active=selected.includes(x.id);return `<button type="button" class="subject-option ${active?'selected':''}" data-quiz-subject="${x.id}" aria-pressed="${active}"><span><strong>${esc(x.name)}</strong><small>${countFor(x.id)} available</small></span><span class="subject-check">${active?'✓':'＋'}</span></button>`}).join('')}</div></fieldset><div class="notice quiz-availability"><strong>${selected.length} subject${selected.length===1?'':'s'} selected · ${matches.length} matching questions</strong><span>${selected.map(id=>esc(subject(id).name)).join(' · ')}</span></div><label class="field">Source<select id="quiz-source"><option value="all">All initial sources</option>${sourceRegistry.map(x=>`<option value="${x.id}" ${s.source===x.id?'selected':''}>${esc(x.title)}</option>`).join('')}</select></label>${quizTypePicker()}<label class="field">Number of questions<select id="quiz-count">${[5,10,20,40,80,100].map(n=>`<option value="${n}" ${s.count===n?'selected':''}>Up to ${n}</option>`).join('')}</select></label><div class="switch-row"><div><strong>Practice mode</strong><div class="small muted">Show correct and incorrect answers immediately</div></div><button class="toggle ${s.practice?'on':''}" data-action="practice-toggle" aria-label="Toggle practice mode"></button></div><div class="switch-row"><div><strong>Countdown timer</strong><div class="small muted">Auto-submit when time runs out</div></div><button class="toggle ${s.timer?'on':''}" data-action="timer-toggle" aria-label="Toggle timer"></button></div><div class="switch-row"><div><strong>Randomize questions</strong></div><button class="toggle ${s.random?'on':''}" data-action="random-toggle" aria-label="Toggle question order"></button></div><div class="switch-row"><div><strong>Shuffle choices</strong><div class="small muted">Off by default for source exams</div></div><button class="toggle ${s.shuffleChoices?'on':''}" data-action="choice-shuffle-toggle" aria-label="Toggle choice shuffle"></button></div><button class="btn wide" data-action="start-quiz" ${matches.length?'':'disabled'}>Start ${esc(state.quizCategory)} →</button><p class="footnote">Questions are drawn only from the selected subjects. A single selected subject works exactly like the original flow.</p></div>`}
 
 function practiceTapHint(session,pending,revealed){
   if(!usesPracticeDoubleTap(session)||revealed)return '';
@@ -263,25 +513,220 @@ function activeQuiz(){let ss=state.session;if(!ss)return quizHome();let q=questi
 function results(){let r=state.lastResult;if(!r)return `${title('Results','QUIZ HISTORY','quiz')}<div class="glass empty">No completed quiz yet.</div>`;let attemptTopics=r.topicStats||{},attemptSubjects=r.subjectStats||{};return `${title('Your results','PRACTICE COMPLETE','quiz')}${r.legacyReview||!r.questions?'<div class="notice">Legacy attempt: review uses the current question bank. The saved score is unchanged.</div>':''}${r.excluded?.length?`<div class="notice">${r.excluded.length} question(s) excluded from scoring: ${r.excluded.map(x=>esc(x.id)+': '+esc(x.reason)).join('; ')}</div>`:''}${r.timedOut?'<div class="notice">Time is up. Your saved answers were submitted automatically.</div>':''}<p class="small muted">${(r.unanswered??r.ids.filter(id=>r.answers[id]===undefined).length)} unanswered</p><section class="result-score"><div class="accuracy-ring" style="--progress:${Math.round(r.correct/Math.max(1,r.total)*100)}%"><div><strong>${Math.round(r.correct/Math.max(1,r.total)*100)}%</strong><small>${r.correct} of ${r.total}</small></div></div><div><h2>Quiz completed</h2><p class="muted">Keep going. Every session counts.</p><span class="small muted">${r.seconds}s elapsed</span></div></section><div class="result-totals"><span><strong>${r.correct}</strong>✓ Correct</span><span><strong>${Math.max(0,r.total-r.correct-(r.unanswered??r.ids.filter(id=>r.answers[id]===undefined).length))}</strong>× Incorrect</span><span><strong>${(r.unanswered??r.ids.filter(id=>r.answers[id]===undefined).length)}</strong>− Unanswered</span></div>${r.mode!=='ranked'?`<div class="retry-actions glass pad"><button class="btn" data-action="retry-exam">Retry the exam</button><button class="btn secondary" data-action="retry-wrong" ${wrongAnswerIds(availableQuestions(),r).length?'':'disabled'}>Retry all wrong answers (${wrongAnswerIds(availableQuestions(),r).length})</button><button class="btn secondary" data-action="retry-shuffle">Retry and shuffle</button></div>`:''}<div class="section-head"><h2>Subject performance</h2></div><div class="result-breakdown">${Object.entries(attemptSubjects).map(([id,v])=>`<div class="glass pad small"><strong>${esc(subject(id).name)}</strong><span>${v.correct}/${v.attempts} correct · ${Math.round(v.correct/v.attempts*100)}%</span></div>`).join('')||'<p class="small muted">Subject details are available after your next quiz.</p>'}</div><div class="section-head"><h2>Topic performance</h2></div><div class="result-breakdown">${Object.entries(attemptTopics).sort((a,b)=>a[0].localeCompare(b[0])).map(([topic,v])=>`<div class="glass pad small"><strong>${esc(topic.split(' / ').slice(1).join(' / ')||topic)}</strong><span>${v.correct}/${v.attempts} correct · ${Math.round(v.correct/v.attempts*100)}%</span></div>`).join('')||'<p class="small muted">Topic details are available after your next quiz.</p>'}</div><div class="section-head"><h2>Topics to revisit</h2></div>${Object.entries(attemptTopics).filter(([,v])=>v.correct<v.attempts).sort((a,b)=>a[1].correct/a[1].attempts-b[1].correct/b[1].attempts).slice(0,3).map(([topic,v])=>`<div class="glass pad small" style="margin-bottom:8px">${esc(topic)} · ${v.correct}/${v.attempts} correct</div>`).join('')||'<p class="small muted">No missed topics in this attempt.</p>'}<div class="section-head"><h2>Answer review</h2></div>${r.ids.map((id,i)=>{let q=(r.questions||questionBank).find(x=>x.id===id),a=r.answers[id],order=r.choiceOrders?.[id]||[0,1,2,3];if(!q)return `<div class="notice">Question ${i+1}: unavailable in this legacy attempt.</div>`;const excluded=r.excluded?.find(x=>x.id===id);return `<div class="glass pad answer-review-card" style="margin-bottom:10px"><div class="row between"><span class="small muted">Question ${i+1} · ${esc(q.section)} #${q.number}</span>${badge(excluded?'Excluded':a===undefined?'Unanswered':a===q.answer?'Correct':'Review')}</div><h3>${esc(q.prompt)}</h3>${questionMediaHtml(q)}<p class="small">Your answer: <strong>${a===undefined?'Unanswered':`${displayedAnswerLetter(order,a)} · ${esc(displayedChoiceText(q,a,order))}`}</strong><br>Correct answer: <strong>${excluded||!isScorableQuestion(q)?'Not scored; answer awaiting verification':`${displayedAnswerLetter(order,q.answer)} · ${esc(displayedChoiceText(q,q.answer,order))}`}</strong></p>${explanationView(q)}<p class="small muted">Answer basis: ${esc(q.answerSource)}</p>${q.sourceNote?`<div class="notice">Source note: ${esc(sourceNote(q))}</div>`:''}<p class="small muted">${esc(q.sourceTitle||sourceIndex.get(q.sourceId)?.title||q.sourceId)} · PDF page ${esc(q.pdfPages?.join('–')||q.pdfPage)}</p></div>`}).join('')}<button class="btn secondary wide" data-go="quiz-setup">Try another quiz</button>`}
 
 function noteRow(n){return `<div class="action-row"><button class="note-row-main grow" data-edit-note="${esc(n.id)}">${glyph(n.formula?'∑':'▤',n.formula?'cyan':'amber')}<span class="grow"><strong>${esc(n.title||'Untitled note')}</strong><small>${esc(n.folder||'General')} · ${esc((n.body||n.formula||'').slice(0,42))}</small></span></button><button class="icon-btn note-pin" data-note-pin="${esc(n.id)}" title="${n.pinned?'Unpin':'Pin'} note" aria-label="${n.pinned?'Unpin':'Pin'} note">${n.pinned?'★':'☆'}</button></div>`}
-function notes(){let folders=['General','Reviewer','Formulas','Quiz Mistakes'],list=state.notes.filter(n=>!state.search||`${n.title} ${n.body} ${n.formula||''}`.toLowerCase().includes(state.search.toLowerCase()));if(state.noteFilter==='Pinned')list=list.filter(n=>n.pinned);if(state.noteFilter==='Formulas')list=list.filter(n=>n.formula);return `${title('My Notes','YOUR LEARNING SPACE')}${noteDraftPanel()}<div class="glass hero note-hero"><div class="eyebrow">CAPTURE YOUR THINKING</div><h2>Your notes. A smarter way to learn.</h2><p class="small muted">Keep formulas, thoughts and quiz takeaways together.</p><div class="row"><span class="pill">${state.notes.length} notes</span><span class="pill">${state.notes.filter(n=>n.pinned).length} pinned</span></div></div><label class="search"><span>⌕</span><input aria-label="Search notes" placeholder="Search your notes" data-search="notes" value="${esc(state.search)}"></label><button class="btn wide" data-action="new-note">＋ Create a note</button><div class="section-head"><h2>Quick access</h2></div><div class="grid2">${tile('▣','Folders','Organize by topic','note-folders','blue')}${tile('∑','Formulas','Saved equations','formulas','violet')}${tile('☆','Bookmarks','Saved questions','bookmarks','cyan')}${tile('★','Pinned notes','Important ideas','note-pinned','amber')}</div><div class="section-head"><h2>Recent notes</h2><span class="small muted">${list.length} shown</span></div><div class="chips">${['All','Pinned','Formulas'].map(f=>`<button class="pill ${state.noteFilter===f?'active':''}" data-note-filter="${f}">${f}</button>`).join('')}</div>${list.map(noteRow).join('')||`<div class="glass empty">${glyph('✎','amber')}<h3>Your ideas start here</h3><p>Capture a formula, concept or reminder.</p></div>`}`}
-function noteFolders(){let folders=['General','Reviewer','Formulas','Quiz Mistakes'];return `${title('Folders','ORGANIZE YOUR NOTES','notes')}${folders.map((f,i)=>`<button class="action-row" data-note-folder="${esc(f)}">${glyph(['▤','▥','∑','▣'][i],['blue','green','violet','coral'][i])}<span class="grow"><strong>${f}</strong><small>${state.notes.filter(n=>n.folder===f).length} notes</small></span><span class="chev">›</span></button>`).join('')}`}
-function noteFolder(){let list=state.notes.filter(n=>n.folder===state.selectedFolder);return `${title(state.selectedFolder,'NOTES FOLDER','note-folders')}${list.map(noteRow).join('')||'<div class="glass empty">No notes in this folder yet.</div>'}<button class="btn wide" data-action="new-note">＋ Add a note</button>`}
-function noteEdit(){let n=state.notes.find(x=>x.id===state.editNote)||{title:'',body:'',folder:state.selectedFolder||'General',formula:'',pinned:false};if(state.noteDraft?.uid===state.nativeUid&&state.noteDraft.id===state.editNote)n={...n,...state.noteDraft.values};state.noteDraft={uid:state.nativeUid,id:state.editNote,values:n};return `${title(n.id?'Edit note':'New note','WRITE & REMEMBER','notes')}<form id="note-form" class="glass pad"><label class="field">Title<input name="title" maxlength="100" placeholder="e.g. Ohm’s Law" value="${esc(n.title)}" required></label><label class="field">Folder<select name="folder">${['General','Reviewer','Formulas','Quiz Mistakes'].map(x=>`<option ${n.folder===x?'selected':''}>${x}</option>`).join('')}</select></label><label class="field">Formula (optional)<input name="formula" placeholder="e.g. V = IR" value="${esc(n.formula||'')}"></label><label class="field">Your notes<textarea name="body" placeholder="Write your thoughts here...">${esc(n.body)}</textarea></label>${n.questionId?`<p class="notice">Question reference: ${esc(n.questionExcerpt||n.questionId)} <button type="button" class="link-button" data-note-question="${esc(n.questionId)}">Open question</button></p>`:''}<div class="note-editor-tools"><button class="pill" type="button" data-insert="Σ">Σ Symbol</button><button class="pill" type="button" data-insert="∫">∫ Integral</button><button class="pill" type="button" data-insert="√">√ Root</button><button class="pill" type="button" data-insert="Ω">Ω Ohm</button></div><label class="switch-row"><span>Pin this note</span><input type="checkbox" name="pinned" ${n.pinned?'checked':''}></label><div class="softline"></div><div class="row"><button class="btn grow" type="submit">Save note</button>${n.id?'<button class="btn secondary" type="button" data-action="delete-note">Delete</button>':''}</div></form>`}
-function more(){
- const row=([id,icon,label,desc])=>`<button class="action-row" data-go="${id}">${id==='profile'?'<span class="portrait-frame">'+avatarImage()+'</span>':glyph(icon)}<span class="grow"><strong>${label}</strong><small>${desc}</small></span><span class="chev">›</span></button>`;
- const groups=[['Study tools',[['terminology','▥','Terminology','Terms and meanings by subject'],['bookmarks','bookmark','Bookmarks','Your saved questions'],['notes','▤','Study notes','Capture formulas and ideas'],['rank','♛','Ranked practice','Your progress from E to SSS'],['calculator','∑','Calculator','Scientific and engineering tools'],['scanner','▤','Scan & extract','On-device text recognition']]],['Community & membership',[['tournaments','🏆','Tournament','Challenges, results and rankings'],['support','♛','Plans & support','Membership, activation and help'],['notifications','▣','Notifications','Your account and content updates']]],['Your app',[['settings','☀','Appearance & settings','Theme, fonts and personalization'],['sources','folder','Source library','Browse registered references'],['help','?','Help & FAQs','Get answers'],['about','ⓘ','About ESAS Reviewer','App information']]]];
- if(state.nativeUid&&(ownerPreview()||!ownerEligible())){
-   const count=conversationRows().reduce((sum,t)=>sum+t.unread.length,0);
-   groups[1][1].unshift([ownerPreview()?'owner-messages':'messages','message','Messages',count?count+' unread':ownerPreview()?'Conversations':'Contact support']);
- }
- if(!window.NativeBridge||window.ESAS_WEB)groups[2][1].push(['download-app','▧','Download Android app',esc(publicConfig.apkVersion)]);
- return `${title('More')}<div class="more-profile">${row(['profile','▥',esc(state.profileDetails.nickname||state.profileDetails.name||state.profile.name||'Your profile'),esc(ownerEligible()?'Verified owner':accessLabel(state.accessUntil))])}</div><section class="membership-strip"><span class="premium-crown">${uiIcon('♛')}</span><div class="grow"><strong>ESAS Premium</strong><small>${premiumAccess()?'Premium active':'Explore subscription options'}</small></div><button class="btn secondary" data-go="support">${premiumAccess()?'Manage':'View plans'} ›</button></section>${groups.map(([name,items])=>`<section class="more-group"><h2>${name}</h2>${items.map(row).join('')}</section>`).join('')}${ownerPreview()?`<section class="more-group"><h2>Owner</h2>${row(['admin','♛','Owner dashboard','Content, accounts and publication settings'])}</section>`:''}<button class="action-row danger-text" data-action="signout"><span class="grow"><strong>Sign out</strong></span><span>›</span></button>`;
+function notes(){
+ const query=state.search.trim().toLowerCase();
+ const folders=[...new Set(['General','Reviewer','Formulas','Quiz Mistakes',...state.notes.map(n=>n.folder||'General')])];
+ const list=state.notes.filter(n=>(!state.noteScope||(n.folder||'General')===state.noteScope)&&
+  (state.noteFilter!=='Pinned'||n.pinned)&&(state.noteFilter!=='Formulas'||n.formula)&&
+  [n.title,n.body,n.formula,n.folder,n.questionExcerpt].join(' ').toLowerCase().includes(query));
+ if(state.noteOrder==='title')list.sort((a,b)=>String(a.title).localeCompare(String(b.title),undefined,{numeric:true}));
+ if(state.noteOrder==='pinned')list.sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned));
+ return `${title('Study notes','','more')}${noteDraftPanel()}
+ <div class="rv-actions"><button class="btn" data-action="new-note">＋ New note</button><button class="btn secondary" data-go="note-folders">Folders</button></div>
+ <label class="search">${uiIcon('search')}<input aria-label="Search notes" placeholder="Search notes and formulas" data-search="notes" value="${esc(state.search)}"></label>
+ <div class="rv-controls"><select aria-label="Filter by folder" data-notes-scope><option value="">All folders</option>${folders.map(name=>`<option value="${esc(name)}" ${name===state.noteScope?'selected':''}>${esc(name)}</option>`).join('')}</select>
+ <select aria-label="Sort notes" data-notes-order>${[['recent','Recent first'],['title','Title A–Z'],['pinned','Pinned first']].map(([key,label])=>`<option value="${key}" ${state.noteOrder===key?'selected':''}>${label}</option>`).join('')}</select></div>
+ <div class="rv-tabs">${['All','Pinned','Formulas'].map(name=>`<button data-note-filter="${name}" aria-pressed="${state.noteFilter===name}">${name}</button>`).join('')}</div>
+ <div class="tool-head"><small>${list.length} of ${state.notes.length} notes</small>${state.search||state.noteScope||state.noteFilter!=='All'?'<button class="link-button" data-notes-clear>Clear filters</button>':''}</div>
+ ${list.map(noteRow).join('')||`<p class="empty">${state.notes.length?'No matching notes.':'No notes yet.'}</p>`}`;
 }
+function savedTools(){
+ const term=state.search.trim().toLowerCase(),available=new Set(visibleQuestionBank().map(q=>q.subject+'::'+q.topic));
+ const topics=state.lessonBookmarks.filter(t=>available.has(t.subject+'::'+t.topic)&&[t.topic,t.subjectName].join(' ').toLowerCase().includes(term));
+ return `${title('Bookmarks','','more')}<label class="search">${uiIcon('search')}<input data-search="bookmarks" type="search" aria-label="Search bookmarks" placeholder="Search topics and questions" value="${esc(state.search)}"></label>
+ ${topics.length?`<h2 class="rv-label">Topics · ${topics.length}</h2>${topics.map(t=>`<button class="action-row" data-saved-lesson="${esc(t.key)}"><span class="grow"><strong>${esc(t.topic)}</strong><small>${esc(t.subjectName)}</small></span>›</button>`).join('')}`:''}
+ <h2 class="rv-label">Questions · ${reviewerBookmarks().length}</h2>${savedQuestionsView()}`;
+}
+function savedFormulas(){
+ const term=state.search.trim().toLowerCase();
+ const list=state.notes.filter(n=>n.formula&&[n.title,n.formula,n.folder].join(' ').toLowerCase().includes(term));
+ return `${title('Saved formulas','','more')}<label class="search">${uiIcon('search')}<input aria-label="Search formulas" type="search" data-search="formulas" placeholder="Title, formula or folder" value="${esc(state.search)}"></label>
+ <button class="btn secondary wide" data-more-formula>＋ Add formula</button>
+ ${list.map(n=>`<button class="action-row" data-edit-note="${esc(n.id)}">${glyph('∑','violet')}<span class="grow"><strong>${esc(n.title)}</strong><small>${esc(n.formula)}</small></span>›</button>`).join('')||'<div class="empty">No matching formulas.</div>'}`;
+}
+function helpView(){
+ const entries=[
+  ['Where is my study data saved?','Notes and attempts stay on this device. Export a backup before switching devices or clearing app data.','backup','Backup & recovery'],
+  ['How do I change subjects or themes?','Choose your study space or appearance in Settings. Each space has its own subjects and sources.','settings','Settings'],
+  ['How does the countdown work?','Timed quizzes allow one minute per term and four minutes per solving item. The timer continues when you leave.','quiz','Open quizzes'],
+  ['Why are some questions review only?','Questions with unresolved source or answer issues stay out of scored practice.','question-search','Browse questions'],
+  ['Can I use the calculator in a quiz?','Open the calculator from the active quiz to keep the question on screen.','calculator','Calculator'],
+  ['How do I print an exam?','Choose subjects and sources in Print. Create a set, download the Word document, then print it from a document viewer.','printable-exam','Print'],
+  ['How can I check offline access?','Check your offline status in Settings. On the web, finish setup before disconnecting.','offline','Offline study'],
+  ['Where can I manage my plan?','Open Plans & support for access, activation and payment options.','support','Plans & support']
+ ];
+ const shown=entries.filter(row=>row.join(' ').toLowerCase().includes(state.search.trim().toLowerCase()));
+ return `${title('Help & FAQs','','more')}<label class="search">${uiIcon('search')}<input type="search" aria-label="Search help" data-search="help" value="${esc(state.search)}" placeholder="Search help"></label>
+ ${shown.map(([q,answer,id,label])=>`<details class="help-item"><summary>${esc(q)}</summary><p>${esc(answer)}</p><button class="link-button" ${['backup','offline'].includes(id)?`data-settings-link="${id}"`:`data-go="${id}"`}>${esc(label)} ›</button></details>`).join('')||'<p class="empty">No matching topics.</p>'}`;
+}
+function aboutView(){
+ return `${title('About','','more')}<div class="glass pad"><div class="brand-about"><img src="./assets/brand/logo-stacked.png" alt="ESAS Reviewer"></div>
+ <h2>ESAS Reviewer</h2><p>${esc(window.ESAS_WEB?publicConfig.apkVersion:'Version '+(state.updateStatus?.currentVersionName||state.config?.currentVersionName||'2.12.0'))}</p>
+ <button class="btn wide" data-go="app-update">App updates</button>
+ <div class="rv-actions"><button class="link-button" data-settings-link="privacy">Data & privacy</button><button class="link-button" data-go="help">Help & FAQs</button></div></div>`;
+}
+document.addEventListener('change',event=>{
+ const input=event.target;
+ if(input.dataset?.notesScope!==undefined){state.noteScope=input.value;state.selectedFolder=input.value||'General';render();}
+ if(input.dataset?.notesOrder!==undefined){state.noteOrder=input.value;render();}
+});
+document.addEventListener('click',event=>{
+ const button=event.target.closest('[data-notes-clear],[data-more-formula],[data-text-note]');
+ if(!button)return;
+ event.preventDefault();event.stopImmediatePropagation();
+ if(button.hasAttribute('data-notes-clear')){
+  state.search='';state.noteFilter='All';state.noteScope='';state.selectedFolder='General';render();return;
+ }
+ if(state.noteDraft){showNotice('Resume or discard your unfinished note in Study notes first.','Note draft');return;}
+ const scan=button.hasAttribute('data-text-note');
+ const body=scan?document.querySelector('#scan-text')?.value||'':'';
+ if(scan&&!body.trim()){showNotice('Scan a page or enter some text first.','Empty draft');return;}
+ state.editNote=null;
+ state.noteDraft={uid:state.nativeUid,id:null,values:{title:scan?'Scanned note':'',folder:scan?'Reviewer':'Formulas',body,formula:'',pinned:false}};
+ put('noteDraft',state.noteDraft);go('note-edit');
+});
+function noteFolders(){let folders=['General','Reviewer','Formulas','Quiz Mistakes'];return `${title('Folders','','notes')}${folders.map((f,i)=>`<button class="action-row" data-note-folder="${esc(f)}">${glyph(['▤','▥','∑','▣'][i],['blue','green','violet','coral'][i])}<span class="grow"><strong>${f}</strong><small>${state.notes.filter(n=>n.folder===f).length} notes</small></span><span class="chev">›</span></button>`).join('')}`}
+function noteFolder(){let list=state.notes.filter(n=>n.folder===state.selectedFolder);return `${title(state.selectedFolder,'NOTES FOLDER','note-folders')}${list.map(noteRow).join('')||'<div class="glass empty">No notes in this folder yet.</div>'}<button class="btn wide" data-action="new-note">＋ Add a note</button>`}
+function noteEdit(){let n=state.notes.find(x=>x.id===state.editNote)||{title:'',body:'',folder:state.selectedFolder||'General',formula:'',pinned:false};if(state.noteDraft?.uid===state.nativeUid&&state.noteDraft.id===state.editNote)n={...n,...state.noteDraft.values};state.noteDraft={uid:state.nativeUid,id:state.editNote,values:n};return `${title(n.id?'Edit note':'New note','','notes')}<form id="note-form" class="glass pad"><label class="field">Title<input name="title" maxlength="100" placeholder="e.g. Ohm’s Law" value="${esc(n.title)}" required></label><label class="field">Folder<select name="folder">${['General','Reviewer','Formulas','Quiz Mistakes'].map(x=>`<option ${n.folder===x?'selected':''}>${x}</option>`).join('')}</select></label><label class="field">Formula (optional)<input name="formula" placeholder="e.g. V = IR" value="${esc(n.formula||'')}"></label><label class="field">Your notes<textarea name="body" placeholder="Write your thoughts here...">${esc(n.body)}</textarea></label>${n.questionId?`<p class="notice">Question reference: ${esc(n.questionExcerpt||n.questionId)} <button type="button" class="link-button" data-note-question="${esc(n.questionId)}">Open question</button></p>`:''}<div class="note-editor-tools"><button class="pill" type="button" data-insert="Σ">Σ Symbol</button><button class="pill" type="button" data-insert="∫">∫ Integral</button><button class="pill" type="button" data-insert="√">√ Root</button><button class="pill" type="button" data-insert="Ω">Ω Ohm</button></div><label class="switch-row"><span>Pin this note</span><input type="checkbox" name="pinned" ${n.pinned?'checked':''}></label><div class="softline"></div><div class="row"><button class="btn grow" type="submit">Save note</button>${n.id?'<button class="btn secondary" type="button" data-action="delete-note">Delete</button>':''}</div></form>`}
+const moreKey=()=>`quickTools.${state.nativeUid||'guest'}`;
+function toolGroups(){
+ const updates=state.updateStatus||{},version=updates.currentVersionName||state.config?.currentVersionName;
+ const unread=inboxEvents().filter(n=>!n.read).length;
+ const chats=state.nativeUid&&(ownerPreview()||!ownerEligible());
+ const messages=chats?conversationRows().reduce((sum,t)=>sum+t.unread.length,0):0;
+ const ids=new Set(visibleQuestionBank().map(q=>q.id));
+ const saved=state.bookmarks.filter(id=>ids.has(id)).length;
+ const tools=[
+  ['Study',[
+   ['notes','▤','Study notes',state.noteDraft?'Unfinished draft':`${state.notes.length} notes · ${state.notes.filter(n=>n.pinned).length} pinned`,'folders ideas write'],
+   ['bookmarks','bookmark','Bookmarks',`${saved} saved questions`,'favorites topics'],
+   ['terminology','▥','Terminology','Terms and meanings','glossary definitions'],
+   ['sources','folder','Source library',`${spaceSources().length} sources`,'references books folders'],
+   ['study-details','◇','Study Coach','Weak topics and daily practice','progress accuracy review'],
+   ['rank','♛','Ranked practice','Progress from E to SSS','rankings leaderboard']
+  ]],
+  ['Tools',[
+   ['calculator','∑','Calculator','Scientific and engineering tools','math calculate'],
+   ['scanner','▧','Scan & extract',state.scanText?'Saved text draft':'PDF, image and text','ocr document camera'],
+   ['formulas','▣','Saved formulas',`${state.notes.filter(n=>n.formula).length} equations`,'notes'],
+   ['note-folders','folder','Note folders','Organize study notes','files']
+  ]],
+  ['Account',[
+   ...(chats?[[ownerPreview()?'owner-messages':'messages','message','Messages',messages?messages+' unread':ownerPreview()?'Conversations':'Contact support','inbox chat',messages]]:[]),
+   ['notifications','▣','Notifications',unread?unread+' unread':'Account and content updates','alerts inbox',unread],
+   ['tournaments','🏆','Tournament','Challenges, results and rankings','competition'],
+   ['support','card','Plans & support',premiumAccess()?'Manage membership':'Plans and activation','upgrade premium payment subscribe code help']
+  ]],
+  ['App',[
+   ['settings','⚙','Settings','Study space and appearance','switch theme dark blue charcoal font size zoom style'],
+   ['backup','↻','Backup & recovery','Export or restore study data','import file history save recover'],
+   ['offline','▧','Offline study',window.ESAS_WEB?(state.offlineState==='ready'?'Ready offline':'Check offline access'):'Bundled with Android','connection internet sync cache'],
+   ['privacy','key','Data & privacy','Storage and account data','security local device'],
+   ['app-update','↻','App updates',updates.available||state.updateInfo?'Update available':window.ESAS_WEB?'Web version':version?'Version '+version:'Check for updates','release install android',updates.available||state.updateInfo?1:0],
+   ...(!window.NativeBridge||window.ESAS_WEB?[['download-app','▧','Download Android app',publicConfig.apkVersion,'apk install']]:[]),
+   ['help','▥','Help & FAQs','Common questions','guide answers support'],
+   ['about','ⓘ','About ESAS Reviewer',publicConfig.apkVersion||version||'App information','version']
+  ]]
+ ];
+ if(ownerPreview())tools.unshift(['Owner',[['admin','♛','Owner dashboard','Content, accounts and publication','admin payments codes management']]]);
+ return tools;
+}
+function quickTools(groups){
+ const items=groups.flatMap(([,rows])=>rows);
+ const saved=get(moreKey(),null),keys=Array.isArray(saved)?saved:['calculator','notes','settings'];
+ return [...new Set(keys)].map(id=>items.find(tool=>tool[0]===id)).filter(Boolean).slice(0,4);
+}
+function more(){
+ const groups=toolGroups(),quick=quickTools(groups),editing=state.moreEdit;
+ const section=state.moreSection||'All',text=state.moreQuery||'';
+ const nickname=state.profileDetails.nickname||state.profileDetails.name||state.profile.name||'Your profile';
+ const short={notes:'Notes',scanner:'Scanner','study-details':'Coach','app-update':'Updates',support:'Plans',admin:'Owner',sources:'Sources','owner-messages':'Messages',rank:'Ranked',backup:'Backup',formulas:'Formulas','note-folders':'Folders',tournaments:'Tournament',privacy:'Privacy',offline:'Offline',about:'About',help:'Help','download-app':'Android'};
+ function row([id,icon,label,desc,keywords,alert],category){
+  const link=['backup','privacy','offline'].includes(id)?`data-settings-link="${id}"`:`data-go="${id}"`;
+  const pinned=quick.some(([key])=>key===id);
+  return `<div class="tool-entry" data-more-id="${id}" data-match="${esc([label,desc,keywords,category].join(' ').toLowerCase())}">
+   <button class="action-row" ${editing?`data-more-pin="${id}" aria-pressed="${pinned}"`:link}>
+    ${glyph(icon,{Owner:'amber',Account:'violet',Tools:'cyan',App:'green'}[category]||'blue')}
+    <span class="grow"><strong>${esc(label)}</strong><small>${esc(desc)}</small></span>
+    ${editing?`<span class="tool-check">${pinned?'✓':'＋'}</span>`:`${alert?'<i class="tool-dot"></i>':''}<span class="chev">›</span>`}
+   </button></div>`;
+ }
+ return `${title('More')}<section class="tool-hub">
+ <button class="more-identity" data-go="profile"><span class="portrait-frame">${avatarImage()}</span><span class="grow"><strong>${esc(nickname)}</strong><small>${esc(ownerEligible()?'Verified owner':premiumAccess()?'Premium active':accessLabel(state.accessUntil))}</small></span><span>Profile ›</span></button>
+ <div class="tool-head"><h2>Quick access</h2><button class="link-button" data-more-edit>${editing?'Done':'Edit'}</button></div>
+ <div class="tool-quick">${quick.map(([id,icon,label])=>`<button ${editing?`data-more-pin="${id}" aria-label="Remove ${esc(label)}"`:`data-more-open="${id}"`}><span>${uiIcon(icon)}${editing?'<b>−</b>':''}</span>${esc(short[id]||label)}</button>`).join('')}</div>
+ ${editing?`<div class="tool-head"><small role="status">${quick.length} of 4 shortcuts · Tap to add or remove</small><button class="link-button" data-more-reset>Reset</button></div>`:''}
+ <label class="search">${uiIcon('search')}<input data-more-search type="search" aria-label="Find tools and settings" placeholder="Find tools and settings" value="${esc(text)}"></label>
+ <div class="rv-tabs tool-tabs" role="group" aria-label="Tool categories">${['All',...groups.map(([name])=>name)].map(name=>`<button data-more-section="${name}" aria-pressed="${section===name}">${name}</button>`).join('')}</div>
+ ${groups.map(([name,items])=>`<section class="tool-group" data-more-group="${name}"><h2>${name}</h2>${items.map(item=>row(item,name)).join('')}</section>`).join('')}
+ <div class="empty" hidden data-more-empty>No tools found. <button class="link-button" data-more-clear>Clear search</button></div>
+ ${editing?'':'<details class="more-signout"><summary>Sign out</summary><button class="btn secondary wide danger-text" data-action="signout">Sign out of this account</button></details>'}
+ </section>`;
+}
+function filterTools(){
+ const hub=document.querySelector('.tool-hub');
+ if(!hub?.querySelectorAll)return;
+ const words=(state.moreQuery||'').toLowerCase().split(/\s+/).filter(Boolean);
+ const section=state.moreSection||'All';
+ let matches=0;
+ for(const group of hub.querySelectorAll('[data-more-group]')){
+  let count=0;
+  for(const row of group.querySelectorAll('[data-match]')){
+   row.hidden=words.some(word=>!row.dataset.match.includes(word));
+   if(!row.hidden)count++;
+  }
+  group.hidden=!count||(section!=='All'&&section!==group.dataset.moreGroup);
+  if(!group.hidden)matches+=count;
+ }
+ hub.querySelector('[data-more-empty]').hidden=matches>0;
+ const signout=hub.querySelector('.more-signout');
+ if(signout)signout.hidden=words.length>0||!['All','Account'].includes(section);
+ for(const tab of hub.querySelectorAll('[data-more-section]'))tab.setAttribute('aria-pressed',String(tab.dataset.moreSection===section));
+}
+function resetMore(){
+ Object.assign(state,{moreSection:'All',moreQuery:'',moreEdit:false,moreScroll:0,noteFilter:'All',noteScope:'',noteOrder:'recent',selectedFolder:'General'});
+}
+document.addEventListener('input',event=>{
+ if(event.target.dataset?.moreSearch===undefined)return;
+ state.moreQuery=event.target.value;state.moreSection='All';filterTools();
+});
+document.addEventListener('click',event=>{
+ const el=event.target.closest('[data-more-edit],[data-more-reset],[data-more-section],[data-more-open],[data-more-pin],[data-settings-link],[data-more-clear]');
+ if(!el)return;
+ event.preventDefault();event.stopImmediatePropagation();
+ const d=el.dataset;
+ if(d.settingsLink){
+  const key=d.settingsLink;
+  if(!['backup','offline','privacy','zoom','style','appearance'].includes(key))return;
+  go('settings');
+  const target=document.querySelector(`[data-settings-section="${key}"]`)||document.querySelector(key==='offline'?'.offline-status-strip':'.theme-options');
+  if(target){if(target.tagName==='DETAILS')target.open=true;target.scrollIntoView({block:'start'});}
+  return;
+ }
+ if(state.page!=='more')return;
+ if(d.moreSection||d.moreClear!==undefined){
+  state.moreSection=d.moreSection||'All';state.moreQuery='';
+  document.querySelector('[data-more-search]').value='';filterTools();return;
+ }
+ if(d.moreOpen){
+  document.querySelector(`[data-more-id="${d.moreOpen}"] button`)?.click();return;
+ }
+ if(d.moreEdit!==undefined){state.moreEdit=!state.moreEdit;state.moreQuery='';state.moreSection='All';}
+ if(d.morePin||d.moreReset!==undefined){
+  const pins=quickTools(toolGroups()).map(([id])=>id);
+  if(d.moreReset!==undefined)pins.splice(0,pins.length,'calculator','notes','settings');
+  else if(pins.includes(d.morePin))pins.splice(pins.indexOf(d.morePin),1);
+  else if(pins.length<4)pins.push(d.morePin);
+  else {showNotice('Remove a shortcut before adding another.','Four shortcuts selected');return;}
+  if(!put(moreKey(),pins))return showNotice('Unable to save shortcuts on this device.');
+ }
+ render();
+},true);
 function welcome(){return `<div class="welcome"><div class="topbar"><div class="brand"><span class="brand-mark">${brandSymbol}</span> ESAS Reviewer</div><button class="icon-btn" data-action="theme" aria-label="Switch theme">${uiIcon(state.theme==='light'?'☾':'☀')}</button></div><div class="welcome-art"><img class="brand-wordmark" src="./assets/brand/logo-horizontal.png" alt="ESAS Reviewer — Engineering Sciences and Allied Subjects"></div><div class="glass onboarding-card"><div class="stack" role="group" aria-label="Create an account or sign in"><button class="btn wide" data-go="login">Sign in</button><button class="btn secondary wide" data-go="register">Create account</button>${(!window.NativeBridge||window.ESAS_WEB)?'<button class="btn secondary wide" data-go="download-app">Download Android app</button>':''}</div></div></div>`}
 function downloadApp(){return `${title('Download Android app','OFFICIAL APK','more')}<div class="glass hero" style="text-align:center"><img src="./assets/brand/app-icon.png" alt="ESAS Reviewer app icon" style="width:96px;height:96px;border-radius:24px"><h2>Download the ESAS Reviewer APK</h2><p class="muted">Official ESAS Reviewer app · ${esc(publicConfig.apkVersion)} · ${esc(publicConfig.minimumAndroid)}</p><a class="btn wide" href="${esc(publicConfig.apkDownloadUrl)}" download="ESAS-Reviewer.apk">Download ESAS Reviewer APK</a><p class="footnote">Your phone may ask you to allow installation from this browser. Only install APK files downloaded from this official page.</p></div>`}
 function login(mode='login'){return `${title(mode==='register'?'Create account':mode==='forgot'?'Reset password':'Welcome back','ACCOUNT','welcome')}<div class="glass pad"><div class="notice">Sign in with your ESAS Reviewer account. An account is required. Signed-in learners can study offline.</div><form id="login-form" style="margin-top:18px">${mode==='register'?'<label class="field">Name<input name="name" autocomplete="name" required placeholder="Your name"></label>':''}<label class="field">Email<input name="email" type="email" autocomplete="email" required placeholder="you@example.com"></label>${mode!=='forgot'?'<label class="field">Password<input name="password" type="password" autocomplete="current-password" required placeholder="Enter your password"></label>':''}<button class="btn wide" type="submit">${mode==='forgot'?'Send reset email':mode==='register'?'Continue':'Continue'}</button></form>${mode==='login'?'<div class="row between" style="margin-top:16px"><button class="link-button" data-go="register">Create account</button><button class="link-button" data-go="forgot">Forgot password?</button></div><div class="softline"></div><p class="footnote">Email and password sign-in uses Firebase. Google sign-in is not configured.</p>':mode==='register'?'<button class="link-button" data-go="login">Already have an account?</button>':'<button class="link-button" data-go="login">Back to sign in</button>'}</div>`}
 function profile(){return `${title('Profile','ACCOUNT','more')}<div class="glass pad"><div class="row"> <span class="avatar" style="width:56px;height:56px;font-size:1.3rem">${esc(state.profile.name.charAt(0))}</span><div><h2 style="margin:0">${esc(state.profile.name)}</h2><span class="small muted">${ownerPreview()?'Verified owner':'Learner'}</span></div></div><div class="softline"></div><p class="small muted">Account access uses Firebase when signed in. Guest study data remains on this device.</p>${ownerEligible()?'<button class="btn secondary wide" data-go="admin">Open owner dashboard</button>':''}</div>`}
-function settings(){return `${title('Settings','','more')}<div class="settings-stack"><section class="glass settings-section"><h2>Study space</h2>${studySpacePicker()}</section><section class="glass settings-section"><h2>Study & account</h2>${accountStatusPanel()}${offlinePanel()}<details class="settings-disclosure" data-settings-section="backup"><summary><span>Backup & recovery<small>Export, restore or recover study data</small></span></summary>${studyRecoveryPanel()}</details></section><section class="glass settings-section"><h2>Appearance</h2>${themePicker()}<details class="settings-disclosure" data-settings-section="zoom"><summary><span>App size<small>${state.personalization.appZoom}% · ${state.personalization.zoomUnlocked?'Unlocked':'Locked'}</small></span></summary>${appZoomSettings(state.personalization)}</details><details class="settings-disclosure" data-settings-section="style"><summary><span>Fonts & style<small>${state.personalization.font==='default'?'Default':esc(state.personalization.font)} font · Flat appearance</small></span></summary><div class="settings-detail-body"><fieldset class="subject-picker"><legend>Font</legend><div class="font-choices">${['default','system','rounded','serif','mono'].map(font=>`<button class="btn secondary" data-font="${font}" aria-pressed="${state.personalization.font===font}">${font==='default'?'Default':font[0].toUpperCase()+font.slice(1)}</button>`).join('')}</div></fieldset><button class="link-button" data-appearance-reset>Restore appearance defaults</button></div></details></section><details class="glass settings-section settings-disclosure privacy-settings" data-settings-section="privacy"><summary><span>Data & privacy<small>How your study data is stored</small></span></summary><p class="small muted">Notes and practice stay on this device. Signed-in submissions use Firestore. Study data does not sync across devices.</p></details></div>`}
+function settings(){return `${title('Settings','','more')}<div class="settings-jumps"><button data-settings-link="appearance">Theme</button><button data-settings-link="zoom">Size</button><button data-settings-link="backup">Backup</button><button data-settings-link="privacy">Privacy</button></div><div class="settings-stack"><section class="glass settings-section"><h2>Study space</h2>${studySpacePicker()}</section><section class="glass settings-section"><h2>Study & account</h2>${accountStatusPanel()}${offlinePanel()}<details class="settings-disclosure" data-settings-section="backup"><summary><span>Backup & recovery<small>Export, restore or recover study data</small></span></summary>${studyRecoveryPanel()}</details></section><section class="glass settings-section"><h2>Appearance</h2>${themePicker()}<details class="settings-disclosure" data-settings-section="zoom"><summary><span>App size<small>${state.personalization.appZoom}% · ${state.personalization.zoomUnlocked?'Unlocked':'Locked'}</small></span></summary>${appZoomSettings(state.personalization)}</details><details class="settings-disclosure" data-settings-section="style"><summary><span>Fonts & style<small>${state.personalization.font==='default'?'Default':esc(state.personalization.font)} font · Flat appearance</small></span></summary><div class="settings-detail-body"><fieldset class="subject-picker"><legend>Font</legend><div class="font-choices">${['default','system','rounded','serif','mono'].map(font=>`<button class="btn secondary" data-font="${font}" aria-pressed="${state.personalization.font===font}">${font==='default'?'Default':font[0].toUpperCase()+font.slice(1)}</button>`).join('')}</div></fieldset><button class="link-button" data-appearance-reset>Restore appearance defaults</button></div></details></section><details class="glass settings-section settings-disclosure privacy-settings" data-settings-section="privacy"><summary><span>Data & privacy<small>How your study data is stored</small></span></summary><p class="small muted">Notes and practice stay on this device. Signed-in submissions use Firestore. Study data does not sync across devices.</p></details></div>`}
 
 function support(){return `${title('Owner & Support','HELP IMPROVE ESAS','more')}<div class="glass hero"><h2>Built for learners, with learners.</h2><p class="small muted">Share an idea, request content or suggest a resource for review.</p></div><div class="section-head"><h2>Submit a resource</h2></div><form id="submission-form" class="glass pad"><label class="field">Resource title<input name="title" required maxlength="100" placeholder="e.g. DC Machines formula guide"></label><label class="field">Category<select name="category"><option>Reviewer</option><option>Quiz</option><option>Notes</option><option>Other</option></select></label><label class="field">Description<textarea name="detail" required placeholder="Describe the content and its source"></textarea></label><label class="field">File name (no attachment)<input name="fileName" type="text" placeholder="Optional: resource.pdf"></label><button class="btn wide" type="submit">Submit for review</button><p class="footnote">The description is submitted for review when signed in. File bytes are not uploaded. Nothing publishes automatically.</p></form><div class="section-head"><h2>Submission status</h2></div>${state.submissions.filter(x=>x.id!=='sample-1').map(x=>`<div class="glass pad row between" style="margin-bottom:8px"><div><strong>${esc(x.title)}</strong><div class="small muted">${esc(x.category)}</div></div>${badge(x.status)}</div>`).join('')||'<p class="small muted">Your submissions will appear here.</p>'}${state.supportEnabled?'<div class="glass pad" style="margin-top:18px;text-align:center"><h3>Voluntary support</h3><p class="small muted">If you wish to support the reviewer project, you can use the owner’s approved GCash QR.</p><img src="./assets/gcash-owner-qr.jpg" alt="Owner GCash support QR" style="width:min(100%,210px);border-radius:15px;display:block;margin:0 auto"><p class="footnote">Optional support. Transfer fees may apply.</p></div>':''}`}
 function jsonlImportPanel(){let d=state.importDraft;return `<div class="section-head"><h2>Question import</h2><span class="small muted">${state.publishedCount} owner-published</span></div><div class="glass pad import-panel">${d?`<div class="row between"><div><strong>${d.count} imported for review</strong><div class="small muted">${d.ready||0} draft-ready · ${d.held||0} needs review · ${d.duplicates||0} duplicates skipped</div></div>${badge('Draft')}</div><div class="notice">No upload is published automatically. Open every record to review its prompt, choices, answer, source, and status.</div><button class="btn wide" data-go="content-manager">Review imported questions →</button>`:`<p class="small muted">Choose a JSONL file to validate and place it in the local review queue. Publishing is available only inside each question’s full review form.</p><button class="btn secondary wide" data-native="pickJsonl">Choose and validate JSONL</button>`}</div>`}
@@ -318,10 +763,17 @@ function previewQuestion(form){
 }
 function contentEditor(){if(!ownerPreview())return profile();let existing=state.contentItems.find(item=>item.id===state.contentEditId),q=existing||{...blankManagedQuestion(),id:`owner-${Date.now()}`},subjectNames=[...new Set(subjects.map(item=>item.name).concat(state.contentItems.map(item=>item.subjectName).filter(Boolean)))].sort(),topics=[...new Set(subjects.flatMap(item=>item.topics).concat(state.contentItems.map(item=>item.topic).filter(Boolean)))].sort();return `${title(existing?'Review question':'Add question','','content-manager')}<form id="content-form" class="glass pad content-form" data-original-id="${esc(existing?.id||'')}"><div class="row between"><h2>Question</h2>${badge(q.status||'Draft')}</div><label class="field">Question ID<input name="id" required value="${esc(q.id)}" autocomplete="off"></label><label class="field">Question prompt<textarea name="prompt" required>${esc(q.prompt)}</textarea></label><fieldset class="choice-editor"><legend>Four choices <span class="small muted">(intentional blanks are allowed)</span></legend>${[0,1,2,3].map(index=>`<label class="field"><span>Choice ${'ABCD'[index]}</span><input name="choice${index}" value="${esc(q.choices?.[index]??'')}" placeholder="Choice ${'ABCD'[index]}"></label>`).join('')}</fieldset><label class="field">Correct answer<select name="answer"><option value="">Unconfirmed</option>${[0,1,2,3].map(index=>`<option value="${index}" ${q.answer===index?'selected':''}>${'ABCD'[index]}</option>`).join('')}</select></label><details class="question-preview"><summary>Preview question</summary><div data-question-preview></div></details><label class="field">Explanation<textarea name="explanation">${esc(q.explanation||'')}</textarea></label><label class="field">Formula<input name="formula" value="${esc(q.formula||'')}" placeholder="Optional formula"></label><h2>Subject &amp; source</h2><label class="field">Subject<input name="subjectName" list="content-subjects" required value="${esc(q.subjectName||'')}" placeholder="Select or create a subject"><datalist id="content-subjects">${subjectNames.map(name=>`<option value="${esc(name)}"></option>`).join('')}</datalist></label><label class="field">Topic<input name="topic" list="content-topics" required value="${esc(q.topic||'')}" placeholder="Select or create a topic"><datalist id="content-topics">${topics.map(topic=>`<option value="${esc(topic)}"></option>`).join('')}</datalist></label><label class="field">Type<select name="type">${['Terminology','Solving'].map(type=>`<option ${q.type===type?'selected':''}>${type}</option>`).join('')}</select></label><label class="field">Source<input name="sourceFile" value="${esc(q.sourceFile||'')}" placeholder="Book, exam, or file name"></label><label class="field">JSON upload folder<input name="importFolder" value="${esc(q.importFolder||'Manual entries')}" readonly></label><div class="form-grid"><label class="field">Source page<input name="pdfPage" type="number" min="0" value="${esc(q.pdfPage||0)}"></label><label class="field">Question number<input name="number" type="number" min="1" value="${esc(q.number||1)}"></label></div><label class="field">Section<input name="section" value="${esc(q.section||'Owner content')}"></label><label class="field">Answer/source note<textarea name="sourceNote">${esc(q.sourceNote||'')}</textarea></label><input type="hidden" name="sourceId" value="${esc(q.sourceId||'owner-import')}"><div class="content-save-actions"><button class="btn secondary" type="submit" name="submitStatus" value="Draft">Save draft</button><button class="btn secondary" type="submit" name="submitStatus" value="Needs Review">Needs review</button><button class="btn" type="submit" name="submitStatus" value="Published">Publish</button><button class="btn danger" type="submit" name="submitStatus" value="Rejected">Reject</button></div><p class="footnote">Publish makes this question available to learners.</p></form>`}
 function submissionDetail(){if(!ownerPreview())return profile();let x=state.submissions.find(s=>s.id===state.submissionId);if(!x)return admin();return `${title('Submission','OWNER REVIEW','admin')}<div class="glass pad"><div class="row between"><span class="tag">${esc(x.category)}</span>${badge(x.status)}</div><h2 style="margin-top:17px">${esc(x.title)}</h2><p class="muted">${esc(x.detail)}</p><p class="small muted">Submitted by ${esc(x.submittedBy)}${x.fileName?' · Listed file: '+esc(x.fileName):''}</p><div class="notice">Only the description and listed filename are available here. Check source rights and content before any later publication.</div><div class="row" style="flex-wrap:wrap;margin-top:17px"><button class="btn" data-status="Approved">Approve</button><button class="btn secondary" data-status="Rejected">Reject</button><button class="btn secondary" data-status="Changes requested">Request changes</button></div></div>`}
-function reviewQuestions(){return visibleQuestionBank().filter(q=>(state.subject===null||q.subject===state.subject)&&(!state.reviewSource||q.sourceId===state.reviewSource)&&(state.reviewTopic==='All'||q.topic===state.reviewTopic))}
+function reviewQuestions(){
+ if(state.rvList){
+  const accessible=new Map(visibleQuestionBank().map(q=>[q.id,q]));
+  return state.rvList.map(id=>accessible.get(id)).filter(Boolean);
+ }
+ return visibleQuestionBank().filter(q=>(state.subject===null||q.subject===state.subject)&&(!state.reviewSource||q.sourceId===state.reviewSource)&&(state.reviewTopic==='All'||q.topic===state.reviewTopic))}
 function questionSourceFolders(){const folders=sourceQuestionFolders(visibleQuestionBank(),state.subject,sourceRegistry),ids=new Set(folders.map(f=>f.id));return `${title('Source folders',subject(state.subject).name,'subject')}${!fullAccess()?'<div class="notice">Free access shows the available questions in each source.</div>':''}${sourceTreeMarkup(sourceRegistry.filter(s=>ids.has(s.id)),s=>`<button class="action-row" data-review-source="${esc(s.id)}">${glyph('▧','cyan')}<span class="grow"><strong>${esc(s.title)}</strong><small>${folders.find(f=>f.id===s.id).count} questions · Open source</small></span><span>›</span></button>`)||'<div class="glass empty">No source questions available.</div>'}`}
 
-function accessQuestionLibrary(){const qs=reviewQuestions(),i=Math.max(0,Math.min(state.reviewIndex,qs.length-1)),q=qs[i],source=sourceRegistry.find(s=>s.id===state.reviewSource);return `${title('Question bank',source?.title||subject(state.subject).name,state.subject===null?'reviewer':'question-sources')}${q?`<div class="row between"><span>Question ${i+1} of ${qs.length}</span><button class="link-button" data-action="bookmark-review">${state.bookmarks.includes(q.id)?'★ Saved':'☆ Bookmark'}</button></div><div class="glass pad source-question-card"><h2>${esc(q.prompt)}</h2><button class="link-button" data-question-note="${esc(q.id)}">Create note about this question</button>${questionMediaHtml(q)}${q.choices.map((c,j)=>`<div class="choice"><span class="choice-letter">${'ABCD'[j]}</span><span>${esc(c)}</span></div>`).join('')}<button class="btn secondary wide" data-action="reveal-review">${state.reviewReveal?'Hide answer':'Show answer'}</button>${state.reviewReveal?((q.quality!=='ready'||!Number.isInteger(q.answer))?'<p>Answer pending review.</p>':`<p><strong>Answer: ${'ABCD'[q.answer]} · ${esc(q.choices[q.answer])}</strong></p><p class="small muted">${esc(q.answerSource||'')}${sourceNote(q)?` · ${esc(sourceNote(q))}`:''}</p>`):''}</div><button class="source-inline-link" data-source-details="${esc(q.sourceId)}">${esc(source?.title||q.sourceId)} · PDF page ${esc(q.pdfPages?.join('–')||q.pdfPage||'Not recorded')}</button><div class="row"><button class="btn secondary grow" data-review-nav="prev" ${i===0?'disabled':''}>← Previous</button><button class="btn grow" data-review-nav="next" ${i===qs.length-1?'disabled':''}>Next →</button></div>`:'<div class="glass empty">No available questions.</div>'}`}
+function accessQuestionLibrary(){const qs=reviewQuestions(),i=Math.max(0,Math.min(state.reviewIndex,qs.length-1)),q=qs[i],source=sourceIndex.get(q?.sourceId);return `${title('Question bank',source?.title||subject(state.subject).name,state.rvReturn||(state.subject===null?'reviewer':'question-sources'))}${q?`<div class="rv-line"><span>Question ${i+1} of ${qs.length}</span><button class="link-button" data-action="bookmark-review">${state.bookmarks.includes(q.id)?'★ Saved':'☆ Bookmark'}</button></div><div class="rv-line rv-reader"><small>${esc(q.topic)} · ${esc(q.type)}${isScorableQuestion(q)?'':' · Review only'}</small>
+ <label>Jump to <input type="number" inputmode="numeric" min="1" max="${qs.length}" data-rv-jump value="${i+1}"></label></div>
+ <div class="glass pad source-question-card"><h2>${esc(q.prompt)}</h2><button class="link-button" data-question-note="${esc(q.id)}">Create note about this question</button>${questionMediaHtml(q)}${q.choices.map((c,j)=>`<div class="choice"><span class="choice-letter">${'ABCD'[j]}</span><span>${esc(c)}</span></div>`).join('')}<button class="btn secondary wide" data-action="reveal-review">${state.reviewReveal?'Hide answer':'Show answer'}</button>${state.reviewReveal?((q.quality!=='ready'||!isScorableQuestion(q))?'<p>Answer pending review.</p>':`<p><strong>Answer: ${'ABCD'[q.answer]} · ${esc(q.choices[q.answer])}</strong></p><p class="small muted">${esc(q.answerSource||'')}${sourceNote(q)?` · ${esc(sourceNote(q))}`:''}</p>`):''}</div><button class="source-inline-link" data-source-details="${esc(q.sourceId)}">${esc(source?.title||q.sourceId)} · PDF page ${esc(q.pdfPages?.join('–')||q.pdfPage||'Not recorded')}</button><div class="row"><button class="btn secondary grow" data-review-nav="prev" ${i===0?'disabled':''}>← Previous</button><button class="btn grow" data-review-nav="next" ${i===qs.length-1?'disabled':''}>Next →</button></div>`:'<div class="glass empty">No available questions.</div>'}`}
 
 function accountLogin(mode='login'){return `${title(mode==='register'?'Create account':mode==='forgot'?'Reset password':'Sign in','','welcome')}<div class="glass pad account-entry"><form id="login-form">${mode==='register'?`${portraitPicker(true)}<label class="field">Full name<input name="name" maxlength="80" pattern=".*\\S.*" autocomplete="name" required></label>`:''}<label class="field">Email<input name="email" type="email" autocomplete="email" required></label>${mode!=='forgot'?`<label class="field">Password<input name="password" type="password" minlength="6" autocomplete="${mode==='register'?'new-password':'current-password'}" required></label>`:''}${mode==='register'?'<label class="field">Confirm password<input name="confirmPassword" type="password" minlength="6" autocomplete="new-password" required></label>':''}<button class="btn wide" type="submit">${mode==='forgot'?'Send reset email':mode==='register'?'Create account':'Sign in'}</button></form>${mode==='login'?'<div class="row between"><button class="link-button" data-go="register">Create account</button><button class="link-button" data-go="forgot">Forgot password?</button></div>':`<button class="link-button" data-go="login">Back to sign in</button>`}</div>`}
 let pendingPortrait=null;
@@ -388,7 +840,7 @@ function accountProfile(){
 }
 
 function rankPage(){let history=get('quizHistory',[]),total=history.reduce((sum,x)=>sum+Number(x.total||0),0),correct=history.reduce((sum,x)=>sum+Number(x.correct||0),0),percent=total?Math.round(correct/total*100):0,personal=rankForPercent(percent),rows=state.leaderboard.length?state.leaderboard:[{uid:state.nativeUid||'local',name:state.profileDetails.name||state.profile.name||'Learner',bestPercent:percent,rank:personal,attempts:history.length}];return `${title('Rank & Leaderboard','PROGRESS RANKS','home')}<div class="glass hero rank-hero"><div class="eyebrow">YOUR CURRENT RANK</div><div class="rank-badge">${personal}</div><h2>${percent}% overall accuracy</h2><p class="small muted">Ranks progress from E, D, C, B, A, S, SS to SSS.</p></div><div class="section-head"><h2>Leaderboard</h2><span class="small muted">Best quiz score</span></div>${rows.map((row,index)=>`<div class="action-row leaderboard-row"><span class="leader-position">${index+1}</span><span class="grow"><strong>${esc(row.name||'Learner')}</strong><small>${Number(row.attempts||0)} attempt${Number(row.attempts||0)===1?'':'s'}</small></span><span class="rank-chip">${esc(row.rank||rankForPercent(Number(row.bestPercent||0)))}</span><strong>${Math.round(Number(row.bestPercent||0))}%</strong></div>`).join('')||'<div class="glass empty">Complete a quiz to enter the leaderboard.</div>'}`}
-function paidQuizSetup(){let pool=availableQuestions(),s=state.quizSetup,availableSubjects=subjects.filter(x=>pool.some(q=>q.subject===x.id)),selected=normalizeSelectedSubjects(s.subjects??s.subject,availableSubjects.map(x=>x.id)),availableSources=sourceRegistry.filter(x=>pool.some(q=>q.sourceId===x.id)),selectedSources=normalizeSelectedSources(s.sources??s.source,availableSources.map(x=>x.id));s.subjects=selected;s.sources=selectedSources;delete s.subject;delete s.source;let matches=filterQuizQuestions(pool,s),sourceSet=new Set(selectedSources),countFor=id=>pool.filter(q=>q.subject===id&&sourceSet.has(q.sourceId)&&(s.type==='All'||q.type===s.type)).length,allSources=selectedSources.length===availableSources.length;return `${title(state.quizCategory,'QUIZ SETUP','quiz')}<div class="glass pad">${!fullAccess()?'<div class="notice">Free access includes up to 40 questions per subject, refreshed every Friday.</div>':''}<fieldset class="subject-picker"><legend>Subjects</legend><div class="subject-option-grid">${availableSubjects.map(x=>{let active=selected.includes(x.id);return `<button type="button" class="subject-option ${active?'selected':''}" data-quiz-subject="${x.id}"><span><strong>${esc(x.name)}</strong><small>${countFor(x.id)} available</small></span><span class="subject-check">${active?'✓':'＋'}</span></button>`}).join('')}</div></fieldset><fieldset class="subject-picker"><legend>Sources</legend><button type="button" class="subject-option all ${allSources?'selected':''}" data-quiz-source="all"><span><strong>All sources</strong><small>${pool.length} accessible questions</small></span><span class="subject-check">${allSources?'✓':'＋'}</span></button><div class="source-option-list">${availableSources.map(x=>{let active=selectedSources.includes(x.id),count=pool.filter(q=>q.sourceId===x.id).length;return `<button type="button" class="subject-option ${active?'selected':''}" data-quiz-source="${x.id}"><span><strong>${esc(x.title)}</strong><small>${count} available</small></span><span class="subject-check">${active?'✓':'＋'}</span></button>`}).join('')}</div></fieldset><div class="notice quiz-availability"><strong>${selected.length} subject${selected.length===1?'':'s'} · ${selectedSources.length} source${selectedSources.length===1?'':'s'} · ${matches.length} matching questions</strong></div>${!setup.practice?`<fieldset class="subject-picker"><legend>Timed quiz presets</legend><div class="timed-presets">${TIMED_PRESETS.map(p=>`<button type="button" class="btn secondary" data-timed-preset="${p.id}">${p.label}</button>`).join('')}</div><p class="footnote">Countdown continues when you leave. At zero, saved answers are graded and skipped items are marked Unanswered. Custom sets allow 90 seconds per term and 4½ minutes per solving item.</p></fieldset>`:''}${quizTypePicker()}<label class="field">Number<select id="quiz-count">${[5,10,20,40,80,100].map(n=>`<option value="${n}" ${s.count===n?'selected':''}>Up to ${n}</option>`).join('')}</select></label><div class="switch-row"><div><strong>Practice mode</strong><div class="small muted">Show correct and incorrect answers immediately</div></div><button class="toggle ${s.practice?'on':''}" data-action="practice-toggle" aria-label="Toggle practice mode"></button></div><button class="btn wide" data-action="start-quiz" ${matches.length?'':'disabled'}>Start quiz →</button></div>`}
+function paidQuizSetup(){let pool=availableQuestions(),s=state.quizSetup,availableSubjects=subjects.filter(x=>pool.some(q=>q.subject===x.id)),selected=normalizeSelectedSubjects(s.subjects??s.subject,availableSubjects.map(x=>x.id)),availableSources=sourceRegistry.filter(x=>pool.some(q=>q.sourceId===x.id)),selectedSources=normalizeSelectedSources(s.sources??s.source,availableSources.map(x=>x.id));s.subjects=selected;s.sources=selectedSources;delete s.subject;delete s.source;let matches=filterQuizQuestions(pool,s),sourceSet=new Set(selectedSources),countFor=id=>pool.filter(q=>q.subject===id&&sourceSet.has(q.sourceId)&&(s.type==='All'||q.type===s.type)).length,allSources=selectedSources.length===availableSources.length;return `${title(state.quizCategory,'QUIZ SETUP','quiz')}<div class="glass pad">${!fullAccess()?'<div class="notice">Free access includes up to 40 questions per subject, refreshed every Friday.</div>':''}<fieldset class="subject-picker"><legend>Subjects</legend><div class="subject-option-grid">${availableSubjects.map(x=>{let active=selected.includes(x.id);return `<button type="button" class="subject-option ${active?'selected':''}" data-quiz-subject="${x.id}"><span><strong>${esc(x.name)}</strong><small>${countFor(x.id)} available</small></span><span class="subject-check">${active?'✓':'＋'}</span></button>`}).join('')}</div></fieldset><fieldset class="subject-picker"><legend>Sources</legend><button type="button" class="subject-option all ${allSources?'selected':''}" data-quiz-source="all"><span><strong>All sources</strong><small>${pool.length} accessible questions</small></span><span class="subject-check">${allSources?'✓':'＋'}</span></button><div class="source-option-list">${availableSources.map(x=>{let active=selectedSources.includes(x.id),count=pool.filter(q=>q.sourceId===x.id).length;return `<button type="button" class="subject-option ${active?'selected':''}" data-quiz-source="${x.id}"><span><strong>${esc(x.title)}</strong><small>${count} available</small></span><span class="subject-check">${active?'✓':'＋'}</span></button>`}).join('')}</div></fieldset><div class="notice quiz-availability"><strong>${selected.length} subject${selected.length===1?'':'s'} · ${selectedSources.length} source${selectedSources.length===1?'':'s'} · ${matches.length} matching questions</strong></div>${quizTypePicker()}<label class="field">Number<select id="quiz-count">${[5,10,20,40,80,100].map(n=>`<option value="${n}" ${s.count===n?'selected':''}>Up to ${n}</option>`).join('')}</select></label><div class="switch-row"><div><strong>Practice mode</strong><div class="small muted">Show correct and incorrect answers immediately</div></div><button class="toggle ${s.practice?'on':''}" data-action="practice-toggle" aria-label="Toggle practice mode"></button></div><button class="btn wide" data-action="start-quiz" ${matches.length?'':'disabled'}>Start quiz →</button></div>`}
 function accessSupport(){let signed=!!state.nativeUid;return `${topbar('Upgrade','home')}<div class="eyebrow">INVEST IN YOUR NEXT STEP</div><h1 class="upgrade-title">A plan for your progress.</h1><p class="muted">Upgrade your access and get the most out of ESAS Reviewer.</p><div class="plans-layout">${planCards()}</div>${publicConfig.manualFacebookActivation===true?facebookActivationPanel({facebookUrl:state.config.facebookPageUrl,email:state.profile.email,price:state.selectedPlan==='premium'?199:99}):paymentPanel({enabled:state.supportEnabled,automatic:publicConfig.automaticPaymentsEnabled===true&&state.config.qrphEnabled===true,signedIn:signed,nativeAvailable:!!window.NativeBridge,busy:!!state.qrphBusy,price:state.selectedPlan==='premium'?199:99,qrData:state.config.gcashQrData,showName:state.config.showGcashName,displayName:state.config.gcashDisplayName})}<div class="section-head"><h2>Payment status</h2></div>${state.payments.map(p=>`<div class="glass pad row between"><span>${esc(p.reference)} · ${p.status==='Pending'?(p.provider==='paymongo'?'Awaiting QR Ph payment':'Pending · allow at least 12 hours for confirmation'):p.status==='Paid'?'Payment confirmed':p.status}</span>${badge(p.status)}</div>`).join('')||'<p class="small muted">No payment requests yet.</p>'}<div class="section-head"><h2>Activation code</h2></div><form id="activation-form" class="glass pad"><label class="field">One-time code<input name="code" required maxlength="40"></label><button class="btn wide" ${signed?'':'disabled'}>Activate</button></form><div class="section-head"><h2>Upload PDF</h2></div><form id="submission-form" class="glass pad"><label class="field">Title<input name="title" required maxlength="100"></label><label class="field">Category<select name="category"><option>Reviewer PDF</option><option>Suggestion</option><option>Other</option></select></label><label class="field">Description<textarea name="detail" required maxlength="4000"></textarea></label><button type="button" class="btn secondary wide" data-native="pickResourcePdf">${state.pickedResourceName?'Selected: '+esc(state.pickedResourceName):'Choose PDF'}</button><button class="btn wide" ${signed?'':'disabled'}>Upload for review</button><p class="footnote">Approval grants three days of full access once. Upload only material you may legally distribute.</p></form>${state.submissions.filter(x=>x.id!=='sample-1').map(x=>`<div class="glass pad"><div class="row between"><strong>${esc(x.title)}</strong>${badge(x.status)}</div>${x.reviewMessage?`<p>${esc(x.reviewMessage)}</p>`:''}${x.rewardGranted?'<p>Three-day access granted.</p>':''}</div>`).join('')}${signed&&(!ownerEligible()||ownerPreview())?`<button class="action-row" data-go="${ownerPreview()?'owner-messages':'messages'}">${glyph('message')}<strong class="grow">Messages</strong>›</button>`:''}`}
 function paymentAlert(){const count=pendingManualPayments(state.payments).length;return ownerPreview()&&count?`<button class="action-row" data-go="payment-management" role="status"><span class="grow"><strong>🔔 ${count} payment submission${count===1?'':'s'} awaiting review</strong><small>Verify the transfer, then approve 30 days after the 12-hour wait.</small></span><span>›</span></button>`:''}
 const ownerIcons={'content-manager':'▥','user-management':'people','payment-management':'card','activation-codes':'key','owner-messages':'message','app-settings':'⚙','source-organizer':'folder','tournament-settings':'🏆'};
@@ -618,21 +1070,28 @@ function activationCodes(){
 
 
 
-function scanner(){return `${title('Scan & extract','OCR WORKSPACE','more')}<p class="notice">Process up to 20 PDF pages per selection. Correct OCR text before use.</p>${state.scanOperation?`<p role="status">Processing ${state.scanProgress?.page||0} of ${state.scanProgress?.total||'…'} pages</p><button class="btn secondary" data-ocr-cancel>Cancel scan</button>`:''}${state.legacyOcrAvailable?'<button class="link-button" data-ocr-recover>Recover previous shared draft</button>':''}<div class="glass pad stack"><p>Scan a page or choose a PDF/image. Review and correct the extracted text before using it as source material.</p><button class="btn wide" data-native="scan" ${state.scanOperation?'disabled':''}>Scan document</button><button class="btn secondary wide" data-native="pickSource" ${state.scanOperation?'disabled':''}>Choose PDF or image</button><label class="field">Extracted text<textarea id="scan-text" style="min-height:280px" placeholder="Recognized text appears here">${esc(state.scanText||'')}</textarea></label><button class="btn secondary wide" data-native="saveDraft">Save corrected draft on this device</button>${ownerPreview()?'<button class="btn secondary wide" data-native="pickJsonl">Validate owner JSONL draft</button>':''}<p class="footnote">A scan is a draft. Questions and answers require checking before they enter scored quizzes.</p></div>`}
+function scanner(){return `${title('Scan & extract','','more')}${state.scanOperation?`<p role="status">Processing ${state.scanProgress?.page||0} of ${state.scanProgress?.total||'…'} pages</p><button class="btn secondary" data-ocr-cancel>Cancel scan</button>`:''}${state.legacyOcrAvailable?'<button class="link-button" data-ocr-recover>Recover previous shared draft</button>':''}<div class="glass pad stack">${!window.NativeBridge||window.ESAS_WEB?'<p>Paste text below, or use the Android app to scan a document.</p><button class="btn secondary" data-go="download-app">Get the Android app</button>':`<p class="small muted">Scan a document or choose up to 20 PDF pages.</p><button class="btn wide" data-native="scan" ${state.scanOperation?'disabled':''}>Scan document</button><button class="btn secondary wide" data-native="pickSource" ${state.scanOperation?'disabled':''}>Choose PDF or image</button>`}<label class="field">Extracted text<textarea id="scan-text" style="min-height:280px" placeholder="Recognized text appears here">${esc(state.scanText||'')}</textarea></label><button class="btn wide" data-text-note>Create note from text</button>${window.NativeBridge&&!window.ESAS_WEB?'<button class="btn secondary wide" data-native="saveDraft">Save corrected draft on this device</button>':''}${ownerPreview()?'<button class="btn secondary wide" data-native="pickJsonl">Validate owner JSONL draft</button>':''}<p class="footnote">Check the extracted text before saving.</p></div>`}
 function calculator(){initCalculator(state);return `<div class="calc-page-heading"><strong>Calculator</strong><button class="icon-btn" data-go="more" aria-label="Close calculator">×</button></div><div class="calc-stage">${calculatorView(state)}</div>`}
-function sourceLibrary(){return `${title('Source library','REGISTERED REFERENCES','more')}${ownerEligible()?'<button class="btn secondary wide" data-go="source-organizer">Organize source folders</button>':''}${sourceTreeMarkup(spaceSources(),source=>sourceCard(source))}`}
-
+function sourceLibrary(){
+ const query=state.search.trim().toLowerCase();
+ const rows=spaceSources().filter(s=>[s.title,s.kind,...(s.folderPath||[])].join(' ').toLowerCase().includes(query));
+ return `${title('Source library','','more')}<label class="search">${uiIcon('search')}<input data-search="sources" type="search" aria-label="Find a source" placeholder="Title or folder" value="${esc(state.search)}"></label>
+ <div class="tool-head"><small>${rows.length} sources</small><button class="link-button" data-more-sources>Browse questions ›</button></div>
+ ${ownerPreview()?'<button class="btn secondary wide" data-go="source-organizer">Organize source folders</button>':''}
+ ${!rows.length?'<p class="empty">No matching sources.</p>':query?rows.map(s=>sourceCard(s)).join(''):sourceTreeMarkup(rows,source=>sourceCard(source))}`;
+}
+document.addEventListener('click',event=>{
+ if(!event.target.closest('[data-more-sources]'))return;
+ const term=state.search;
+ state.reviewerTab='sources';state.rvPinned=false;state.rvSelected=false;state.rvScope='';state.rvFlat=!!term;
+ go('reviewer');if(term){state.search=term;render();}
+});
 function terminology(){return `${title('Terminology','TERMS & MEANINGS','more')}${terminologyView(subjects,{subject:state.terminologySubject||'',query:state.terminologyQuery||''})}`;}
-function generic(){if(state.page==='messages')return learnerMessages();if(state.page==='question-search')return questionSearchView();if(state.page==='attempt-history')return attemptHistoryView();if(state.page==='notifications')return notificationPage();if(state.page==='sources')return sourceLibrary();if(state.page==='bookmarks')return `${title('Bookmarks','SAVED QUESTIONS & TOPICS','more')}${state.lessonBookmarks.map(item=>`<button class="action-row" data-saved-lesson="${esc(item.key)}"><span class="grow"><strong>${esc(item.topic)}</strong><small>${esc(item.subjectName)} · Saved topic</small></span></button>`).join('')}${savedQuestionsView()}`;if(state.page==='formulas')return `${title('Saved formulas','YOUR COLLECTION','notes')}${state.notes.filter(n=>n.formula).map(n=>`<button class="action-row" data-edit-note="${esc(n.id)}">${glyph('∑','violet')}<span class="grow"><strong>${esc(n.title)}</strong><small>${esc(n.formula)}</small></span></button>`).join('')||'<div class="glass empty">Formulas you save will appear here.</div>'}`;if(state.page==='help')return `${title('Help & FAQs','GET ANSWERS','more')}<div class="glass pad"><h3>Where are my notes saved?</h3><p class="small muted">On this device in app storage.</p><h3>Why are some source questions held?</h3><p class="small muted">Unreadable or inconsistent source records stay out of scored quizzes until corrected.</p><h3>Can I use the calculator in a quiz?</h3><p class="small muted">Yes. Open the calculator overlay from the quiz without leaving the question.</p></div>`;return `${title('About ESAS Reviewer','STUDY SMARTER','more')}<div class="glass pad"><div class="brand-about"><img src="./assets/brand/logo-stacked.png" alt="ESAS Reviewer"></div><h2>Made for focused review.</h2><p class="muted">An ESAS study companion for lessons, practice, notes and calculation tools.</p></div>`}
-const baseMorePage=more;
-more=function(){
-  const updateRow=`<button class="action-row" data-go="app-update">${glyph('↻','green')}<span class="grow"><strong>App updates</strong><small>${state.updateStatus.available?'Update '+esc(state.updateStatus.latestVersionName)+' available':'Version '+esc(state.updateStatus.currentVersionName||'2.0.0')}</small></span><span class="chev">›</span></button>`;
-  return baseMorePage().replace('<button class="action-row" data-action="signout">',`${updateRow}<button class="action-row" data-action="signout">`);
-};
+function generic(){if(state.page==='messages')return learnerMessages();if(state.page==='question-search')return questionSearchView();if(state.page==='attempt-history')return attemptHistoryView();if(state.page==='notifications')return notificationPage();if(state.page==='sources')return sourceLibrary();if(state.page==='bookmarks')return savedTools();if(state.page==='formulas')return savedFormulas();if(state.page==='help')return helpView();return aboutView()}
 function appUpdate(){
-  if(!window.NativeBridge)return `${title('App updates','WEB VERSION','more')}<div class="glass hero"><h2>You are using the latest website.</h2><p class="small muted">The web version updates automatically whenever a verified release is published.</p><span class="pill">${esc(publicConfig.apkVersion)}</span></div><button class="btn secondary wide" data-go="download-app">Download Android app</button>`;
-  const status=state.updateStatus||{},available=!!status.available||!!state.updateInfo,current=status.currentVersionName||state.config.currentVersionName||'2.0.0',latest=status.latestVersionName||state.updateInfo?.versionName||current,notes=status.releaseNotes||state.updateInfo?.releaseNotes||'';
-  return `${title('App updates','ANDROID UPDATE CENTER','more')}<div class="glass hero"><div class="eyebrow">INSTALLED VERSION</div><h2>${esc(current)}</h2><p class="small muted">${status.checking?'Checking the official release channel…':available?`Version ${esc(latest)} is ready to install.`:'You are up to date.'}</p></div>${available?`<div class="glass pad" style="margin-top:14px"><h3>What’s new in ${esc(latest)}</h3><p class="small muted">${esc(notes||'A verified ESAS Reviewer update is available.')}</p><button class="btn wide" data-action="install-update">Download verified update</button></div>`:''}<button class="btn secondary wide" style="margin-top:14px" data-action="check-update" ${status.checking?'disabled':''}>${status.checking?'Checking…':'Check again'}</button><p class="footnote">Updates are downloaded only from the official ESAS Reviewer GitHub release. Installing a correctly signed update keeps your app data.</p>`;
+  if(!window.NativeBridge||window.ESAS_WEB)return `${title('App updates','Web','more')}<div class="glass hero"><h2>Web app</h2><p class="small muted">The web version updates automatically whenever a verified release is published.</p><span class="pill">${esc(publicConfig.apkVersion)}</span></div><button class="btn secondary wide" data-go="download-app">Download Android app</button>`;
+  const status=state.updateStatus||{},available=!!status.available||!!state.updateInfo,current=status.currentVersionName||state.config.currentVersionName||'2.12.0',latest=status.latestVersionName||state.updateInfo?.versionName||current,notes=status.releaseNotes||state.updateInfo?.releaseNotes||'';
+  return `${title('App updates','','more')}<div class="glass hero"><div class="eyebrow">ANDROID UPDATE CENTER</div><h2>Installed · ${esc(current)}</h2><p class="small muted">${status.checking?'Checking the official release channel…':available?`Version ${esc(latest)} is ready to install.`:'You are up to date.'}</p></div>${available?`<div class="glass pad" style="margin-top:14px"><h3>What’s new in ${esc(latest)}</h3><p class="small muted">${esc(notes||'A verified ESAS Reviewer update is available.')}</p><button class="btn wide" data-action="install-update">Download verified update</button></div>`:''}<button class="btn secondary wide" style="margin-top:14px" data-action="check-update" ${status.checking?'disabled':''}>${status.checking?'Checking…':'Check again'}</button><p class="footnote">Updates are downloaded only from the official ESAS Reviewer GitHub release. Installing a correctly signed update keeps your app data.</p>`;
 }
 const baseGenericPage=generic;
 generic=function(){return state.page==='app-update'?appUpdate():baseGenericPage()};
@@ -671,7 +1130,7 @@ function saveSession(){put('session',state.session)}
 function startQuiz(){let v=state.quizSetup,{ids,choiceOrders}=createQuizSelection(availableQuestions(),v);if(!ids.length){showNotice('No questions match these filters. Choose another subject, source or type.','Quiz setup');return}state.session={ids,choiceOrders,index:0,answers:{},subjects:[...v.subjects],sources:[...(v.sources||[])],category:state.quizCategory,timer:v.timer,practice:!!v.practice,startedAt:Date.now()};saveSession();go('active-quiz')}
 function finishQuiz(){let ss=state.session;if(!ss)return;let scored=scoreQuiz(questionBank,ss.ids,ss.answers);state.lastResult={ids:ss.ids,answers:ss.answers,choiceOrders:ss.choiceOrders,...scored,seconds:Math.floor((Date.now()-ss.startedAt)/1000),finishedAt:Date.now()};put('lastResult',state.lastResult);let stats=get('topicStats',{});for(const [key,value] of Object.entries(scored.topicStats)){let item=stats[key]||{attempts:0,correct:0};item.attempts+=value.attempts;item.correct+=value.correct;stats[key]=item}put('topicStats',stats);let history=get('quizHistory',[]);history.unshift({correct:scored.correct,total:scored.total,subjects:Object.keys(scored.subjectStats),finishedAt:state.lastResult.finishedAt,category:ss.category});put('quizHistory',history.slice(0,100));let percent=scored.total?Math.round(scored.correct/scored.total*100):0;if(window.NativeBridge&&state.nativeUid)NativeBridge.submitQuizResult(scored.correct,scored.total,rankForPercent(percent));state.session=null;saveSession();go('results')}
 function calc(key){pressCalculatorKey(state,key);put('calcHistory',state.calcHistory);put('calcDevice',calculatorSnapshot(state));render()}
-function handleAction(a){switch(a){case'theme':state.theme=state.theme==='light'?'dark':'light';put('theme',state.theme);render();break;case'guest':go('welcome');break;case'signout':if(signOutMode(state.profile,!!window.NativeBridge)==='native'){window.NativeBridge.signOut();return}state.profile={name:'Guest',role:'guest'};put('profile',state.profile);put('seen',false);go('welcome');break;case'toggle-owner':if(!ownerEligible())return;state.profile.role=state.profile.role==='owner-preview'?'learner-preview':'owner-preview';put('profile',state.profile);go(state.profile.role==='owner-preview'?'admin':'profile');break;case'practice-toggle':state.quizSetup.practice=!state.quizSetup.practice;render();break;case'timer-toggle':state.quizSetup.timer=!state.quizSetup.timer;render();break;case'random-toggle':state.quizSetup.random=!state.quizSetup.random;render();break;case'choice-shuffle-toggle':state.quizSetup.shuffleChoices=!state.quizSetup.shuffleChoices;render();break;case'start-quiz':startQuiz();break;case'exit-quiz':askConfirmation('Leave this quiz? Your progress will remain saved.',{type:'exit-quiz'});break;case'prev':if(!state.session||state.pendingCompletion)return;if(quizExpired(state.session)){rankingFinishQuiz();return;}state.practicePending=null;state.session.index=Math.max(0,state.session.index-1);saveSession();render();break;case'next':if(!state.session||state.pendingCompletion)return;if(quizExpired(state.session)){rankingFinishQuiz();return;}state.practicePending=null;state.session.index=Math.min(state.session.ids.length-1,state.session.index+1);saveSession();render();break;case'finish':requestQuizSubmission();break;case'bookmark-review':{let qs=reviewQuestions();let id=qs[state.reviewIndex]?.id;if(!id)return;state.bookmarks=state.bookmarks.includes(id)?state.bookmarks.filter(x=>x!==id):[...state.bookmarks,id];put('bookmarks',state.bookmarks);render();break}case'reveal-review':state.reviewReveal=!state.reviewReveal;render();break;case'bookmark-question':{let id=state.session.ids[state.session.index];state.bookmarks=state.bookmarks.includes(id)?state.bookmarks.filter(x=>x!==id):[...state.bookmarks,id];put('bookmarks',state.bookmarks);render();break}case'calc-overlay':state.calcAdvanced=false;state.overlay='calculator';state.calcPanel='display';render();break;case'close-overlay':state.overlay=null;state.notice=null;state.confirmAction=null;render();break;case'confirm-cancel':state.overlay=null;state.notice=null;state.confirmAction=null;render();break;case'confirm-ok':{let pending=state.confirmAction;state.overlay=null;state.notice=null;state.confirmAction=null;if(pending?.type==='revoke-user'&&window.NativeBridge)NativeBridge.revokeAccess(pending.uid);if(pending?.type==='submit-quiz'&&pending.attemptId===state.session?.attemptId){rankingFinishQuiz();return;}if(pending?.type==='leave-quiz'){rankingGo(pending.page,true);return;}if(pending?.type==='recover-study'){recoverLegacyStudy();return;}if(pending?.type==='exit-quiz')go('quiz',true);if(pending?.type==='update'&&window.NativeBridge)NativeBridge.openUpdateLink(pending.url);else render();break}case'convert':runCalculatorOperation(state,'convert');render();break;case'support-toggle':if(!ownerPreview())return;state.supportEnabled=!state.supportEnabled;put('supportEnabled',state.supportEnabled);render();break;case'new-content':if(!ownerPreview())return;state.contentEditId=null;go('content-edit');break;case'new-note':if(state.noteDraft){showNotice('Resume or discard your unfinished note before creating another.','Note draft');return;}state.editNote=null;go('note-edit');break;case'all-messages':state.messageThreadUid='';render();break;case'save-lesson':{let s=subject(state.subject),topic=state.topic||s.topics[0],key=`${s.id}::${topic}`,exists=state.lessonBookmarks.some(item=>item.key===key);state.lessonBookmarks=exists?state.lessonBookmarks.filter(item=>item.key!==key):[...state.lessonBookmarks,{key,subject:s.id,subjectName:s.name,topic}];put('lessonBookmarks',state.lessonBookmarks);render();break}case'delete-note':state.notes=state.notes.filter(n=>n.id!==state.editNote);finishNoteSave(studyStore.update({notes:state.notes,noteDraft:null}),state.editNote);break}}
+function handleAction(a){switch(a){case'theme':state.theme=state.theme==='light'?'dark':'light';put('theme',state.theme);render();break;case'guest':go('welcome');break;case'signout':if(signOutMode(state.profile,!!window.NativeBridge)==='native'){window.NativeBridge.signOut();return}state.profile={name:'Guest',role:'guest'};put('profile',state.profile);put('seen',false);go('welcome');break;case'toggle-owner':if(!ownerEligible())return;state.profile.role=state.profile.role==='owner-preview'?'learner-preview':'owner-preview';put('profile',state.profile);go(state.profile.role==='owner-preview'?'admin':'profile');break;case'mix-toggle':state.quizSetup.exactMix=!state.quizSetup.exactMix;render();break;case'practice-toggle':state.quizSetup.practice=!state.quizSetup.practice;render();break;case'timer-toggle':state.quizSetup.timer=!state.quizSetup.timer;render();break;case'random-toggle':state.quizSetup.random=!state.quizSetup.random;render();break;case'choice-shuffle-toggle':state.quizSetup.shuffleChoices=!state.quizSetup.shuffleChoices;render();break;case'start-quiz':startQuiz();break;case'exit-quiz':askConfirmation('Leave this quiz? Your progress will remain saved.',{type:'exit-quiz'});break;case'prev':if(!state.session||state.pendingCompletion)return;if(quizExpired(state.session)){rankingFinishQuiz();return;}state.practicePending=null;state.session.index=Math.max(0,state.session.index-1);saveSession();render();break;case'next':if(!state.session||state.pendingCompletion)return;if(quizExpired(state.session)){rankingFinishQuiz();return;}state.practicePending=null;state.session.index=Math.min(state.session.ids.length-1,state.session.index+1);saveSession();render();break;case'finish':requestQuizSubmission();break;case'bookmark-review':{let qs=reviewQuestions();let id=qs[state.reviewIndex]?.id;if(!id)return;state.bookmarks=state.bookmarks.includes(id)?state.bookmarks.filter(x=>x!==id):[...state.bookmarks,id];put('bookmarks',state.bookmarks);render();break}case'reveal-review':state.reviewReveal=!state.reviewReveal;render();break;case'bookmark-question':{let id=state.session.ids[state.session.index];state.bookmarks=state.bookmarks.includes(id)?state.bookmarks.filter(x=>x!==id):[...state.bookmarks,id];put('bookmarks',state.bookmarks);render();break}case'calc-overlay':state.calcAdvanced=false;state.overlay='calculator';state.calcPanel='display';render();break;case'close-overlay':state.overlay=null;state.notice=null;state.confirmAction=null;render();break;case'confirm-cancel':state.overlay=null;state.notice=null;state.confirmAction=null;render();break;case'confirm-ok':{let pending=state.confirmAction;state.overlay=null;state.notice=null;state.confirmAction=null;if(pending?.type==='revoke-user'&&window.NativeBridge)NativeBridge.revokeAccess(pending.uid);if(pending?.type==='submit-quiz'&&pending.attemptId===state.session?.attemptId){rankingFinishQuiz();return;}if(pending?.type==='leave-quiz'){rankingGo(pending.page,true);return;}if(pending?.type==='recover-study'){recoverLegacyStudy();return;}if(pending?.type==='exit-quiz')go('quiz',true);if(pending?.type==='update'&&window.NativeBridge)NativeBridge.openUpdateLink(pending.url);else render();break}case'convert':runCalculatorOperation(state,'convert');render();break;case'support-toggle':if(!ownerPreview())return;state.supportEnabled=!state.supportEnabled;put('supportEnabled',state.supportEnabled);render();break;case'new-content':if(!ownerPreview())return;state.contentEditId=null;go('content-edit');break;case'new-note':if(state.noteDraft){showNotice('Resume or discard your unfinished note before creating another.','Note draft');return;}state.editNote=null;go('note-edit');break;case'all-messages':state.messageThreadUid='';render();break;case'save-lesson':{let s=subject(state.subject),topic=state.topic||s.topics[0],key=`${s.id}::${topic}`,exists=state.lessonBookmarks.some(item=>item.key===key);state.lessonBookmarks=exists?state.lessonBookmarks.filter(item=>item.key!==key):[...state.lessonBookmarks,{key,subject:s.id,subjectName:s.name,topic}];put('lessonBookmarks',state.lessonBookmarks);render();break}case'delete-note':state.notes=state.notes.filter(n=>n.id!==state.editNote);finishNoteSave(studyStore.update({notes:state.notes,noteDraft:null}),state.editNote);break}}
 document.addEventListener('click',e=>{let t=e.target.closest('[data-action],[data-go],[data-filter],[data-subject],[data-tab],[data-topic],[data-quiz-category],[data-quiz-subject],[data-answer],[data-edit-note],[data-key],[data-history],[data-admin-filter],[data-submission],[data-status],[data-admin-tool],[data-content-filter],[data-content-folder],[data-content-id],[data-close-overlay],[data-calc-tool],[data-calc-op],[data-constant],[data-calc-control],[data-calc-select-mode],[data-calc-setting],[data-calc-clear],[data-note-filter],[data-note-folder],[data-note-pin],[data-insert],[data-review-topic],[data-review-nav],[data-quiz-source],[data-source-folder],[data-message-user],[data-saved-lesson]');if(!t)return;if(t.hasAttribute('data-close-overlay')&&e.target===t){state.overlay=null;render();return}if(t.dataset.action){handleAction(t.dataset.action);return}if(t.dataset.go){if(t.dataset.go==='owner-messages')state.messageThreadUid='';go(t.dataset.go);return}if(t.dataset.filter){state.filter=t.dataset.filter;render();return}if(t.dataset.subject){state.subject=t.dataset.subject;state.lessonTab='Lessons';state.reviewTopic='All';state.reviewIndex=0;state.reviewReveal=false;go('subject');return}if(t.dataset.tab){state.lessonTab=t.dataset.tab;render();return}if(t.dataset.reviewTopic){state.reviewTopic=t.dataset.reviewTopic;state.reviewIndex=0;state.reviewReveal=false;render();return}if(t.dataset.reviewNav){let count=reviewQuestions().length;state.reviewIndex=Math.max(0,Math.min(count-1,state.reviewIndex+(t.dataset.reviewNav==='prev'?-1:1)));state.reviewReveal=false;render();return}if(t.dataset.topic){state.topic=t.dataset.topic;go('lesson');return}if(t.dataset.quizCategory){state.quizCategory=t.dataset.quizCategory;state.quizSetup.sources=state.quizCategory==='Previous Exams'?sourceRegistry.filter(s=>s.sourceType==='past-exam').map(s=>s.id):[...new Set(playableQuestions.map(q=>q.sourceId))];delete state.quizSetup.source;if(state.quizCategory==='Results & History'){go('results');return}if(state.quizCategory==='Bookmarks'){go('bookmarks');return}go('quiz-setup');return}if(t.dataset.quizSubject){let available=[...new Set(availableQuestions().map(q=>q.subject))],selected=new Set(normalizeSelectedSubjects(state.quizSetup.subjects??state.quizSetup.subject,available));if(t.dataset.quizSubject==='all')selected=available.length&&available.every(id=>selected.has(id))?new Set():new Set(available);else if(selected.has(t.dataset.quizSubject))selected.delete(t.dataset.quizSubject);else selected.add(t.dataset.quizSubject);state.quizSetup.subjects=[...selected];delete state.quizSetup.subject;render();return}if(t.dataset.quizSource){let available=sourceIdsForSubjects(availableQuestions(),state.quizSetup.subjects),selected=new Set(normalizeSelectedSources(state.quizSetup.sources??state.quizSetup.source,available));if(t.dataset.quizSource==='all')selected=available.length&&available.every(id=>selected.has(id))?new Set():new Set(available);else if(selected.has(t.dataset.quizSource))selected.delete(t.dataset.quizSource);else selected.add(t.dataset.quizSource);state.quizSetup.sources=[...selected];delete state.quizSetup.source;render();return}if(t.dataset.sourceFolder){state.sourceFolder=t.dataset.sourceFolder;render();return}if(t.dataset.messageUser){state.messageMenuId="";state.messageThreadUid=t.dataset.messageUser;go('owner-messages');return}if(t.dataset.savedLesson){let item=state.lessonBookmarks.find(x=>x.key===t.dataset.savedLesson);if(item){state.subject=item.subject;state.topic=item.topic;go('lesson')}return}if(t.dataset.answer!==undefined){let ss=state.session;if(!ss||state.pendingCompletion)return;if(quizExpired(ss)){rankingFinishQuiz();return;}let id=ss.ids[ss.index],q=attemptQuestion(ss,id),answer=Number(t.dataset.answer);if(!availableQuestions().some(q=>q.id===id)||!q||!Number.isInteger(answer)||answer<0||answer>=q.choices.length)return;if(ss.practice&&ss.answers[id]!==undefined)return;if(usesPracticeDoubleTap(ss)&&pendingPracticeAnswer(state.practicePending,ss,id)!==answer){state.practicePending={session:ss,questionId:id,answer};render();document.querySelector(`[data-answer="${answer}"]`)?.focus?.({preventScroll:true});return}state.practicePending=null;ss.answers[id]=answer;saveSession();render();return}if(t.dataset.editNote){state.editNote=t.dataset.editNote;go('note-edit');return}if(t.dataset.noteFilter){state.noteFilter=t.dataset.noteFilter;render();return}if(t.dataset.noteFolder){state.selectedFolder=t.dataset.noteFolder;go('note-folder');return}if(t.dataset.notePin){let n=state.notes.find(x=>x.id===t.dataset.notePin);if(n){n.pinned=!n.pinned;put('notes',state.notes)}render();return}if(t.dataset.insert){let area=document.querySelector('#note-form textarea');if(area){let p=area.selectionStart;area.value=area.value.slice(0,p)+t.dataset.insert+area.value.slice(p);area.focus();area.setSelectionRange(p+1,p+1)}return}if(t.dataset.key){calc(t.dataset.key);return}if(t.dataset.history){let h=state.calcHistory.find(x=>x.expression===t.dataset.history);state.calcExpression=h?.template?'':t.dataset.history;state.calcTemplate=h?.template?structuredClone(h.template):null;state.calcCursor=state.calcExpression.length;state.calcAnswer=h?.answer||'0';state.calcNumeric=Number(state.calcAnswer);state.calcAns=state.calcNumeric;state.calcPanel='display';render();return}if(t.dataset.adminFilter){if(!ownerPreview())return;state.adminFilter=t.dataset.adminFilter;render();return}if(t.dataset.submission){if(!ownerPreview())return;state.submissionId=t.dataset.submission;go('submission-detail');return}if(t.dataset.status){if(!ownerPreview()||state.page!=='submission-detail')return;let x=state.submissions.find(s=>s.id===state.submissionId);if(x&&window.NativeBridge){NativeBridge.reviewSubmission(x.id,t.dataset.status);go('admin');return}if(x){x.status=t.dataset.status;put('submissions',state.submissions)}go('admin');return}if(t.dataset.adminTool){if(!ownerPreview())return;state.adminTool=t.dataset.adminTool;state.overlay='admin-tool';render();return}if(t.dataset.contentFolder){if(!ownerPreview())return;state.ownerPage=0;state.contentFolder=t.dataset.contentFolder;render();return}if(t.dataset.contentFilter){if(!ownerPreview())return;state.ownerPage=0;state.contentFilter=t.dataset.contentFilter;render();return}if(t.dataset.contentId){if(!ownerPreview())return;state.contentEditId=t.dataset.contentId;go('content-edit');return}if(t.dataset.calcControl){calculatorControl(state,t.dataset.calcControl);put('calcDevice',calculatorSnapshot(state));render();return}if(t.dataset.calcSelectMode){let m=t.dataset.calcSelectMode;state.calcMode=m;const tool={STAT:'Statistics',MATRIX:'Matrix',VECTOR:'Vector',EQN:'Equation Solver',TABLE:'Table'}[m];if(tool){state.calcTool=tool;state.calcToolResult='';state.calcPanel='tool'}else state.calcPanel='display';render();return}if(t.dataset.calcSetting){state.calcAngle=t.dataset.calcSetting;state.calcPanel='display';render();return}if(t.dataset.calcClear){clearCalculatorData(state,t.dataset.calcClear);state.calcPanel='display';put('calcHistory',state.calcHistory);render();return}if(t.dataset.calcTool){state.calcTool=t.dataset.calcTool;state.calcToolResult='';state.calcPanel=state.calcTool==='Scientific Constants'?'constants':state.calcTool==='Metric Conversions'?'converter':state.calcTool==='History'?'history':'tool';render();return}if(t.dataset.calcOp){runCalculatorOperation(state,t.dataset.calcOp);put('calcHistory',state.calcHistory);render();return}if(t.dataset.constant){let p=state.calcCursor??state.calcExpression.length;state.calcExpression=state.calcExpression.slice(0,p)+t.dataset.constant+state.calcExpression.slice(p);state.calcCursor=p+t.dataset.constant.length;state.calcPanel='display';render();return}});
 document.addEventListener('change',e=>{if(e.target.id==='quiz-count')state.quizSetup.count=Number(e.target.value);if(e.target.id==='quiz-source'){state.quizSetup.source=e.target.value;render()}if(e.target.id==='quiz-type'){state.quizSetup.type=e.target.value;render()}if(e.target.dataset.calcField){state.calcInputs[e.target.dataset.calcField]=e.target.value;if(e.target.dataset.calcField==='category'){delete state.calcInputs.from;delete state.calcInputs.to;state.calcToolResult='';render()}}});
 document.addEventListener('input',e=>{if(e.target.dataset.calcField)state.calcInputs[e.target.dataset.calcField]=e.target.value;if(e.target.dataset.calcSearch!==undefined){state.calcSearch=e.target.value;let pos=e.target.selectionStart;render();let el=document.querySelector('[data-calc-search]');if(el){el.focus();el.setSelectionRange(pos,pos)}return}if(e.target.dataset.search){let pos=e.target.selectionStart;state.search=e.target.value;const results=e.target.dataset.search==='reviewer'?document.querySelector('[data-reviewer-results]'):null;if(results){const template=document.createElement('template');template.innerHTML=reviewer();const next=template.content.querySelector('[data-reviewer-results]');if(next){results.innerHTML=next.innerHTML;return;}}render();let input=document.querySelector(`[data-search="${e.target.dataset.search}"]`);if(input){input.focus();input.setSelectionRange(pos,pos)}}});
@@ -693,12 +1152,14 @@ function rankingQuizSetup(){
   const availableSources=sourceRegistry.filter(source=>availableSourceIds.includes(source.id));
   setup.sources=reconcileSelectedSources(setup.sources??setup.source,availableSourceIds);delete setup.source;
   const excludeSaved=state.quizPreferences.excludeSaved;
-  const {matches,remaining:unreserved}=quizSelectionPool(pool,setup,state.quizLibrary,excludeSaved,questionBank);
+  const {matches,remaining:unreserved}=quizSelectionPool(pool,setup,spaceQuizLibrary(),excludeSaved,questionBank);
   const remaining=unreserved.length;
-  const countFor=id=>matches.filter(question=>question.subject===id).length;
-  const allSourceCount=filterQuizQuestions(pool,{...setup,sources:availableSourceIds}).length;
+  const subjectTotals=new Map();
+  for(const q of pool)if((!setup.topic||q.topic===setup.topic)&&(setup.exactMix||setup.type==='All'||q.type===setup.type))subjectTotals.set(q.subject,(subjectTotals.get(q.subject)||0)+1);
+  const countFor=id=>subjectTotals.get(id)||0;
+  const allSourceCount=filterQuizQuestions(pool,{...setup,type:setup.exactMix?'All':setup.type,sources:availableSourceIds}).length;
   const desired=normalizeQuizCount(setup.count,Math.max(remaining,1));
-  return `${title(state.quizCategory,'Build a session around your study goals.','quiz')}${state.quizSetup.topic?`<div class="notice">Topic: ${esc(state.quizSetup.topic)} <button class="link-button" data-clear-topic>Clear topic filter</button></div>`:''}<div class="glass pad">${!fullAccess()?'<div class="notice">Free access includes up to 40 questions per subject, refreshed every Friday.</div>':''}<details class="setup-disclosure"><summary>Subjects<small>${setup.subjects.length} selected</small></summary><fieldset class="subject-picker"><legend class="sr-only">Subjects</legend><button type="button" class="subject-option all" data-quiz-subject="all" aria-pressed="${availableSubjects.length>0&&setup.subjects.length===availableSubjects.length}">${availableSubjects.length>0&&setup.subjects.length===availableSubjects.length?'Deselect all subjects':'Select all subjects'}</button><div class="subject-option-grid">${availableSubjects.map(item=>{let active=setup.subjects.includes(item.id);return `<button type="button" class="subject-option ${active?'selected':''}" data-quiz-subject="${item.id}"><span><strong>${esc(item.name)}</strong><small>${countFor(item.id)} available</small></span><span class="subject-check">${active?'✓':'＋'}</span></button>`}).join('')}</div></fieldset></details><details class="setup-disclosure"><summary>Sources<small>${setup.sources.length} selected · Browse folders</small></summary><fieldset class="subject-picker"><legend class="sr-only">Sources</legend><button type="button" class="subject-option all ${availableSources.length>0&&setup.sources.length===availableSources.length?'selected':''}" data-quiz-source="all"><span><strong>${availableSources.length>0&&setup.sources.length===availableSources.length?'Deselect all sources':'Select all sources'}</strong><small>${allSourceCount} questions in selected subjects</small></span><span class="subject-check">${availableSources.length>0&&setup.sources.length===availableSources.length?'✓':'＋'}</span></button>${sourceTreeMarkup(availableSources,source=>{const active=setup.sources.includes(source.id),count=uniqueQuizQuestions(selectedSubjectPool.filter(q=>q.sourceId===source.id&&(!setup.topic||q.topic===setup.topic)&&(setup.type==='All'||q.type===setup.type)),false).length;return `<button type="button" class="subject-option ${active?'selected':''}" data-quiz-source="${esc(source.id)}"><span><strong>${esc(source.title)}</strong><small>${count} available in selected subjects</small></span><span class="subject-check">${active?'✓':'＋'}</span></button>`},true)}</fieldset></details>${savedQuizExclusionView(excludeSaved,matches.length,remaining)}${!setup.practice?`<fieldset class="subject-picker"><legend>Timed quiz presets</legend><div class="timed-presets">${TIMED_PRESETS.map(p=>`<button type="button" class="btn secondary" data-timed-preset="${p.id}">${p.label}</button>`).join('')}</div><p class="footnote">Countdown continues when you leave. At zero, saved answers are graded and skipped items are marked Unanswered. Custom sets allow 90 seconds per term and 4½ minutes per solving item.</p></fieldset>`:''}${quizTypePicker()}<label class="field">Number of questions<input id="quiz-count" type="number" inputmode="numeric" min="1" max="${Math.max(1,remaining)}" value="${desired}" aria-describedby="quiz-count-help"><small id="quiz-count-help" class="muted">Enter 1–${Math.max(1,remaining)}. The final count is capped by the available questions.</small></label><div class="switch-row"><div><strong>Practice mode</strong><div class="small muted">Show correct and incorrect answers immediately</div></div><button class="toggle ${setup.practice?'on':''}" data-action="practice-toggle" aria-label="Toggle practice mode"></button></div><div class="switch-row"><div><strong>Countdown timer</strong><div class="small muted">Auto-submit when time runs out</div></div><button class="toggle ${setup.timer?'on':''}" data-action="timer-toggle" aria-label="Toggle timer"></button></div><div class="switch-row"><div><strong>Randomize questions</strong><div class="small muted">Choose available questions in random order.</div></div><button class="toggle ${setup.random?'on':''}" data-action="random-toggle" aria-label="Toggle question order"></button></div><div class="switch-row"><div><strong>Shuffle choices</strong></div><button class="toggle ${setup.shuffleChoices?'on':''}" data-action="choice-shuffle-toggle" aria-label="Toggle choice shuffle"></button></div>${!matches.length?'<div class="notice" role="status">Select subjects and sources with available questions to start.</div><button class="btn wide" data-action="start-quiz" disabled>Start quiz →</button>':remaining?`<button class="btn wide" data-action="start-quiz">Start quiz →</button>`:`<div class="notice" role="status">All matching questions are in saved quizzes. Turn off the toggle or change your filters.</div><button class="btn wide" data-action="start-quiz" disabled>Start quiz →</button>`}</div>`;
+  return `${title(state.quizCategory,'','quiz')}${state.quizSetup.topic?`<div class="notice">Topic: ${esc(state.quizSetup.topic)} <button class="link-button" data-clear-topic>Clear topic filter</button></div>`:''}<div class="glass pad quiz-build"><label class="field">Quiz name <small>(optional)</small><input maxlength="80" data-quiz-title placeholder="${esc(state.quizCategory)}" value="${esc(setup.quizName||'')}"></label>${!fullAccess()?'<div class="notice">Free access includes up to 40 questions per subject, refreshed every Friday.</div>':''}<details class="setup-disclosure"><summary>Subjects<small>${setup.subjects.length} selected</small></summary><fieldset class="subject-picker"><legend class="sr-only">Subjects</legend><button type="button" class="subject-option all" data-quiz-subject="all" aria-pressed="${availableSubjects.length>0&&setup.subjects.length===availableSubjects.length}">${availableSubjects.length>0&&setup.subjects.length===availableSubjects.length?'Deselect all subjects':'Select all subjects'}</button><div class="subject-option-grid">${availableSubjects.map(item=>{let active=setup.subjects.includes(item.id);return `<button type="button" class="subject-option ${active?'selected':''}" data-quiz-subject="${item.id}" aria-pressed="${active}"><span><strong>${esc(item.name)}</strong><small>${countFor(item.id)} available</small></span><span class="subject-check">${active?'✓':'＋'}</span></button>`}).join('')}</div></fieldset></details><details class="setup-disclosure"><summary>Sources<small>${setup.sources.length} selected · Browse folders</small></summary><fieldset class="subject-picker"><legend class="sr-only">Sources</legend><button type="button" class="subject-option all ${availableSources.length>0&&setup.sources.length===availableSources.length?'selected':''}" data-quiz-source="all"><span><strong>${availableSources.length>0&&setup.sources.length===availableSources.length?'Deselect all sources':'Select all sources'}</strong><small>${allSourceCount} questions in selected subjects</small></span><span class="subject-check">${availableSources.length>0&&setup.sources.length===availableSources.length?'✓':'＋'}</span></button>${sourceTreeMarkup(availableSources,source=>{const active=setup.sources.includes(source.id),count=uniqueQuizQuestions(selectedSubjectPool.filter(q=>q.sourceId===source.id&&(!setup.topic||q.topic===setup.topic)&&(setup.type==='All'||q.type===setup.type)),false).length;return `<button type="button" class="subject-option ${active?'selected':''}" data-quiz-source="${esc(source.id)}" aria-pressed="${active}"><span><strong>${esc(source.title)}</strong><small>${count} available in selected subjects</small></span><span class="subject-check">${active?'✓':'＋'}</span></button>`},true)}</fieldset></details>${savedQuizExclusionView(excludeSaved,matches.length,remaining)}${quizOptions(setup,unreserved,desired)}${!matches.length?'<div class="notice" role="status">Select subjects and sources with available questions to start.</div><button class="btn wide" data-action="start-quiz" disabled>Start quiz →</button>':remaining?`<button class="btn wide" data-action="start-quiz">Start quiz →</button>`:`<div class="notice" role="status">All matching questions are in saved quizzes. Turn off the toggle or change your filters.</div><button class="btn wide" data-action="start-quiz" disabled>Start quiz →</button>`}</div>`;
 }
 function rankingUpdatePage(){
   const pool=availableQuestions(),rankedSubjects=subjects.filter(item=>pool.some(question=>question.subject===item.id));
@@ -731,13 +1192,18 @@ function startRankedSubject(subjectId){
 }
 function rankingStartQuiz(){
   if(!state.quizSetup.subjects?.length||!state.quizSetup.sources?.length){showNotice('Select at least one subject and one source to start.','Quiz setup');return;}
-  archiveActiveQuiz();
   const setup=state.quizSetup;
-  const {matches,remaining:pool}=quizSelectionPool(availableQuestions(),setup,state.quizLibrary,state.quizPreferences.excludeSaved,questionBank);
+  const {matches,remaining:pool}=quizSelectionPool(availableQuestions(),setup,spaceQuizLibrary(),state.quizPreferences.excludeSaved,questionBank);
   if(!pool.length){showNotice(matches.length?'All matching questions are in saved quizzes. Turn off the toggle or change your filters.':'No questions match these filters. Choose another subject, source or type.','Quiz setup');return;}
   setup.count=normalizeQuizCount(setup.count,pool.length);
-  const selection=createQuizSelection(pool,setup);
-  state.session={studySpace:state.studySpace,libraryId:quizId(),elapsedMs:0,segmentStartedAt:Date.now(),ids:selection.ids,choiceOrders:selection.choiceOrders,index:0,answers:{},subjects:[...setup.subjects],sources:[...(setup.sources||[])],category:state.quizCategory,mode:'practice',timer:setup.timer&&!setup.practice,practice:!!setup.practice,startedAt:null,...(setup.timer&&!setup.practice?{durationMs:quizDurationMs(selection.ids.map(id=>questionBank.find(q=>q.id===id))),deadlineAt:Date.now()+quizDurationMs(selection.ids.map(id=>questionBank.find(q=>q.id===id)))}:{})};state.session=snapshotAttempt(state.session,questionBank,sourceRegistry);rankingSaveSession();rankingGo('active-quiz');
+  let selection;
+  try{selection=createQuizSelection(pool,setup);}catch(error){showNotice(error.message,'Quiz setup');return;}
+  archiveActiveQuiz();
+  beginPractice(pool,setup,state.quizCategory,selection);
+}
+function beginPractice(pool,setup,category,selection=createQuizSelection(pool,setup)){
+  const quizName=String(setup.quizName||'').trim().slice(0,80);
+  state.session={studySpace:state.studySpace,libraryId:quizId(),elapsedMs:0,segmentStartedAt:Date.now(),ids:selection.ids,choiceOrders:selection.choiceOrders,index:0,answers:{},subjects:[...setup.subjects],sources:[...(setup.sources||[])],...(quizName?{quizName}:{}),category,mode:'practice',timer:setup.timer&&!setup.practice,practice:!!setup.practice,startedAt:null,...(setup.timer&&!setup.practice?quizDeadline(selection.ids.map(id=>questionIndex.get(id))):{})};state.session=snapshotAttempt(state.session,questionBank,sourceRegistry);rankingSaveSession();rankingGo('active-quiz');
 }
 function rankingFinishQuiz(){
   const session=state.session;if(!session||!state.nativeUid||state.committingQuiz||session.recovered||session.recoveryExpired)return;
@@ -795,16 +1261,26 @@ function rankingActiveQuiz(){
 }
 function rankingStartTick(){stopTick();if(state.pendingCompletion||state.session?.recovered)return;tick=setInterval(()=>{if(quizExpired(state.session)){rankingFinishQuiz();return;}let element=document.querySelector('[data-clock]');if(element&&state.session)element.textContent=state.session.deadlineAt?countdown(quizRemainingMs(state.session)):formatElapsed(rankingSessionElapsedMs(state.session));},250);tick?.unref?.();}
 function rankingGo(page,confirmed=false){
+  if(page!=='study-details')delete state.coachType;
   if(state.committingQuiz)return;
+  if(state.page==='quiz-setup'&&page!=='quiz-setup'){
+   delete state.quizSetup.mixCounts;delete state.quizSetup.exactMix;delete state.quizSetup.quizName;
+  }
   flushEditorDrafts();
-  if(state.page==='question-library'&&state.searchReturn&&page==='question-sources'){page='question-search';state.searchReturn=false;}
+  if(state.page==='more'){
+   state.moreScroll=window.scrollY||0;state.moreEdit=false;
+  }
+  if(state.page==='reviewer'){state.rvQuery=state.search;state.rvScroll=window.scrollY||0;state.rvFolders=[...state.sourceExpanded];}
+  if(page==='question-search'&&state.page==='reviewer'){resetReviewFilters();state.libraryBack='reviewer';}
+  const restoreBrowse=page==='reviewer'&&['subject','question-library','question-search','lesson'].includes(state.page);
+  if(state.page==='question-library'&&page!=='question-library'){state.rvList=null;state.rvReturn=null;}
 
   if(state.page==='active-quiz'&&state.session&&page!=='active-quiz'&&!confirmed){askConfirmation('Leave this quiz? Your progress remains on this device; timed exams continue counting down.',{type:'leave-quiz',page});return;}
   if(state.page!==page&&!["welcome","login","register","forgot"].includes(state.page))state.backPages=[...(state.backPages||[]),state.page].slice(-30);
 
   if(state.page==='owner-messages'&&page!=='owner-messages')state.messageThreadUid='';
   if(state.page!==page){if(!['content-edit','content-manager'].includes(page)||!['content-edit','content-manager'].includes(state.page))state.ownerPage=0;state.messageMenuId='';state.sourceExpanded.clear();state.practicePending=null;}
-  if(page==='quiz'){state.quizSetup.practice=false;delete state.quizSetup.topic;}
+  if(page==='quiz'){state.quizSetup.practice=false;state.quizCategory='Topic Quiz';delete state.quizSetup.topic;}
   if(state.tournamentAttempt&&page!=='tournament-active')invalidateTournament();
   if(page==='tournaments'&&publicConfig.tournamentsEnabled!==true){showNotice('Tournaments are not available yet.','Coming later');return;}
   if(['home','tournaments','tournament-settings'].includes(page))loadTournament();
@@ -812,7 +1288,9 @@ function rankingGo(page,confirmed=false){
   if(state.page==='active-quiz'&&page!=='active-quiz')archiveActiveQuiz();if(page==='practice'){state.quizCategory='Practice Mode';state.quizSetup.practice=true;page='quiz-setup'}
   if(state.page==='results'&&state.lastResult?.mode==='ranked'&&(page==='quiz'||page==='quiz-setup'))page='rank';
   if(state.page==='active-quiz'&&page==='quiz'&&state.session?.mode==='ranked'){pauseRankedSession();page='rank'}
-  if(ownerPages.includes(page)&&!ownerPreview())page='profile';if(page==='calculator'){state.calcPanel='display';state.calcAdvanced=false;}state.page=page;state.search='';state.filter='All';window.scrollTo(0,0);render();
+  if(ownerPages.includes(page)&&!ownerPreview())page='profile';if(page==='calculator'){state.calcPanel='display';state.calcAdvanced=false;}if(restoreBrowse&&state.rvFolders)state.sourceExpanded=new Set(state.rvFolders);state.page=page;state.search=restoreBrowse?state.rvQuery||'':'';state.filter='All';window.scrollTo(0,0);render();
+  if(restoreBrowse)window.scrollTo(0,state.rvScroll||0);
+  if(page==='more'&&state.moreScroll)window.scrollTo(0,state.moreScroll);
   if(page==='question-search')window.scrollTo(0,state.questionSearchScroll||0);if(page==='user-management'&&window.NativeBridge)NativeBridge.loadUsers();if(page==='rank'&&window.NativeBridge)NativeBridge.loadLeaderboard();
 }
 rankPage=rankingUpdatePage;paidQuizSetup=rankingQuizSetup;activeQuiz=rankingActiveQuiz;startQuiz=rankingStartQuiz;finishQuiz=rankingFinishQuiz;saveSession=rankingSaveSession;startTick=rankingStartTick;go=rankingGo;
@@ -846,11 +1324,48 @@ document.addEventListener('submit',event=>{
   const id=event.target.dataset.quizRenameForm;
   try{
     state.quizLibrary=renameSavedQuiz(state.quizLibrary,id,new FormData(event.target).get('quizName'));
-    studyStore.update({quizLibrary:state.quizLibrary});
+    studyStore.update({quizLibrary:state.quizLibrary},id);
     state.renameQuizId=null;render();focusQuizRenameButton(id);
   }catch(error){showNotice(error.message,'Rename saved quiz');}
 },true);
-document.addEventListener('input',event=>{if(event.target.id==='quiz-count')state.quizSetup.count=Number(event.target.value)});
+document.addEventListener('input',event=>{
+ const input=event.target,setup=state.quizSetup;
+ if(input.id==='quiz-count'){setup.count=Number(input.value);refreshQuizTotals();}
+ if(input.dataset?.mixId!==undefined){
+  const row=setup.mixCounts[input.dataset.mixId]??=[0,0];
+  if(row)row[Number(input.dataset.mixIndex)]=input.value===''?null:Number(input.value);
+  refreshQuizTotals();
+ }
+ if(input.dataset?.quizTitle!==undefined)setup.quizName=input.value;
+ if(input.dataset?.quizSearch!==undefined){
+  state.quizBrowse={...state.quizBrowse,query:input.value,limit:10};
+  state.renameQuizId=null;
+  const list=document.querySelector('[data-quiz-results]');
+  if(list)list.innerHTML=quizRowsView(spaceQuizLibrary(),quizLibraryOptions());
+ }
+});
+document.addEventListener('click',event=>{
+ const button=event.target.closest('[data-quiz-even],[data-quiz-filter],[data-quiz-more],[data-pin-quiz]');
+ if(!button)return;
+ event.preventDefault();event.stopImmediatePropagation();
+ const browse=state.quizBrowse??={};
+ if(button.hasAttribute('data-quiz-even')){
+  const counts=state.quizSetup.mixCounts||{};
+  const total=state.quizSetup.subjects.reduce((n,id)=>n+(counts[id]?.reduce((a,b)=>a+(b||0),0)||0),0);
+  if(total>0)state.quizSetup.count=total;
+  delete state.quizSetup.mixCounts;
+ }else if(button.dataset.quizFilter){
+  browse.filter=button.dataset.quizFilter;browse.limit=10;state.renameQuizId=null;
+ }else if(button.hasAttribute('data-quiz-more')){
+  browse.limit=(browse.limit||10)+10;
+ }else if(button.dataset.pinQuiz){
+  const id=button.dataset.pinQuiz;
+  if(!spaceQuizLibrary().some(entry=>entry.id===id))return;
+  state.quizLibrary=state.quizLibrary.map(entry=>entry.id===id?{...entry,pinned:!entry.pinned}:entry);
+  studyStore.update({quizLibrary:state.quizLibrary},id);
+ }
+ render();
+},true);
 
 function messageTime(value){
   const date=new Date(Number(value)||0);if(!Number.isFinite(date.getTime())||!Number(value))return '';
@@ -932,7 +1447,10 @@ render=function(){
   if(examValues){state.examDraft=[...examValues.entries()];state.examDraftUid=state.nativeUid;}
   renderBeforeMessenger();positionFloatingCalculator(state);state.lastRenderedPage=state.page;
   const restoreExam=examValues||(state.page==='printable-exam'&&state.examDraftUid===state.nativeUid&&state.examDraft?new URLSearchParams(state.examDraft):null);
-  if(restoreExam){const form=document.querySelector('#exam-form');for(const input of form?.elements||[]){if(!input.name)continue;if(input.type==='checkbox'||input.type==='radio')input.checked=restoreExam.getAll(input.name).includes(input.value);else if(restoreExam.has(input.name))input.value=restoreExam.get(input.name);}}
+  if(restoreExam){const form=document.querySelector('#exam-form');for(const input of form?.elements||[]){if(!input.name||(input.type==='radio'&&!restoreExam.has(input.name)))continue;if(input.type==='checkbox'||input.type==='radio')input.checked=restoreExam.getAll(input.name).includes(input.value);else if(restoreExam.has(input.name))input.value=restoreExam.get(input.name);}}
+  if(state.page==='quiz-setup')refreshQuizTotals();
+  if(state.page==='more')filterTools();
+  if(state.page==='printable-exam')refreshExamMix(document.querySelector('#exam-form'));
   if(samePage){const list=document.querySelector('.exam-question-list');if(list)list.scrollTop=examPickerScroll;}
   if(focusedSearch&&samePage){
     const input=document.querySelector('[data-message-search]');
@@ -967,7 +1485,7 @@ document.addEventListener('click',e=>{let t=e.target.closest('[data-status],[dat
 }
 if(t.dataset.grantUser)confirmOwnerChange('Grant '+t.dataset.days+' days of access to '+ownerAccountLabel(t.dataset.grantUser)+'?', 'days',t.dataset.grantUser,Number(t.dataset.days));if(t.dataset.revokeUser)askConfirmation('Revoke full access for '+ownerAccountLabel(t.dataset.revokeUser)+'? The account will keep free access.',{type:'revoke-user',uid:t.dataset.revokeUser});if(t.dataset.refreshUsers!==undefined)NativeBridge.loadUsers();if(t.dataset.revokeCode)confirmOwnerChange('Revoke '+(state.activationCodes.find(c=>c.id===t.dataset.revokeCode)?.code||'this code')+'? It will no longer be redeemable.','code',t.dataset.revokeCode)},true);
 document.addEventListener('submit',e=>{let form=e.target;if(form.id==='login-form'&&state.page==='register'){let f=new FormData(form);if(String(f.get('password'))!==String(f.get('confirmPassword'))){e.preventDefault();e.stopImmediatePropagation();const confirm=form.elements.namedItem('confirmPassword');confirm.setCustomValidity('Passwords do not match.');confirm.reportValidity();confirm.setCustomValidity('');return}}if(!window.NativeBridge)return;let f=new FormData(form);if(form.id==='submission-form'){e.preventDefault();e.stopImmediatePropagation();NativeBridge.submitResource(String(f.get('title')||''),String(f.get('category')||''),String(f.get('detail')||''),state.pickedResourceName);return}if(form.id==='payment-form'){e.preventDefault();e.stopImmediatePropagation();NativeBridge.submitPayment(String(f.get('reference')||''),Number(state.config.monthlyPrice||99));return}if(form.id==='activation-form'){e.preventDefault();e.stopImmediatePropagation();NativeBridge.redeemActivationCode(String(f.get('code')||''));return}if(form.id==='message-form'){e.preventDefault();e.stopImmediatePropagation();sendChatMessage('',String(f.get('kind')),String(f.get('body')||''));return}if(form.classList.contains('reply-form')){e.preventDefault();e.stopImmediatePropagation();sendChatMessage(form.dataset.thread,'Reply',String(f.get('body')||''));return}if(form.id==='code-form'){e.preventDefault();e.stopImmediatePropagation();submitActivationCode(f);return}if(form.id==='settings-form'){e.preventDefault();e.stopImmediatePropagation();NativeBridge.saveAppConfig(JSON.stringify({monthlyPrice:Number(f.get('monthlyPrice')),gcashEnabled:!!f.get('gcashEnabled'),qrphEnabled:false,facebookPageUrl:String(f.get('facebookPageUrl')||'').trim(),showGcashName:!!f.get('showGcashName'),gcashDisplayName:String(f.get('gcashDisplayName')||''),latestVersionCode:Number(f.get('latestVersionCode')),latestVersionName:String(f.get('latestVersionName')||''),updateUrl:String(f.get('updateUrl')||''),releaseNotes:String(f.get('releaseNotes')||'')}))}},true);
-document.addEventListener('click',e=>{let t=e.target.closest('[data-review-nav],[data-action="bookmark-review"]');if(!t||state.page!=='question-library')return;let qs=reviewQuestions();e.stopImmediatePropagation();if(t.dataset.reviewNav){state.reviewIndex=Math.max(0,Math.min(qs.length-1,state.reviewIndex+(t.dataset.reviewNav==='prev'?-1:1)));state.reviewReveal=false;render();return}let id=qs[state.reviewIndex]?.id;if(id){state.bookmarks=state.bookmarks.includes(id)?state.bookmarks.filter(x=>x!==id):[...state.bookmarks,id];put('bookmarks',state.bookmarks);render()}},true);
+document.addEventListener('click',e=>{let t=e.target.closest('[data-review-nav],[data-action="bookmark-review"]');if(!t||state.page!=='question-library')return;let qs=reviewQuestions();e.stopImmediatePropagation();if(t.dataset.reviewNav){state.reviewIndex=Math.max(0,Math.min(qs.length-1,state.reviewIndex+(t.dataset.reviewNav==='prev'?-1:1)));state.reviewReveal=false;render();window.scrollTo(0,0);return}let id=qs[state.reviewIndex]?.id;if(id){state.bookmarks=state.bookmarks.includes(id)?state.bookmarks.filter(x=>x!==id):[...state.bookmarks,id];put('bookmarks',state.bookmarks);render()}},true);
 document.addEventListener('click',event=>{
   const target=event.target.closest('[data-action="check-update"],[data-action="install-update"]');if(!target)return;
   event.preventDefault();event.stopImmediatePropagation();
@@ -1015,10 +1533,10 @@ function saveExamChanges(write,finish){
     else render();
   });
 }
-function storeExams(rows,finish){
+function storeExams(rows,finish,editId){
   if(!state.nativeUid)throw Error('Sign in to save an exam.');
   saveExamChanges(()=>studyStore.persistent
-    ? studyStore.updateExamLibrary(rows)
+    ? studyStore.updateExamLibrary(rows,editId)
     : saveExamLibrary(examStorage(),state.nativeUid,rows),finish);
 }
 async function exportSavedExam(exam){
@@ -1035,17 +1553,17 @@ function examWorkspace(){
 function stashExamDraft(){const form=document.querySelector('#exam-form');if(form){state.examDraft=[...new FormData(form).entries()];state.examDraftUid=state.nativeUid;}}
 function printableExam(){
  const workspace=examWorkspace(),library=savedExams(),preview=library.find(x=>x.id===state.examPreviewId);
- if(preview&&(premiumAccess()||state.printableExamUnlocked))return `${title('Exam documents','YOUR PRINTABLE LIBRARY','home')}${examPreviewView(preview,!!state.examPreviewFull)}`;
+ if(preview&&(premiumAccess()||state.printableExamUnlocked))return `${title('Print','','home')}${examPreviewView(preview,!!state.examPreviewFull)}`;
  const unlocked=premiumAccess()||state.printableExamUnlocked,pool=examQuestions(unlocked?spaceBank():availableQuestions());
  const draft=state.examDraftUid===state.nativeUid&&state.examDraft?new URLSearchParams(state.examDraft):null;
  const subjectIds=draft?.getAll('subjects')||[],selectedSources=draft?.getAll('sources')||[],ids=new Set(pool.filter(q=>subjectIds.includes(q.subject)).map(q=>q.sourceId));
  let folders=[],folderError='';try{folders=readExamFolders(examStorage(),state.nativeUid);}catch(error){folderError=`<p role="alert" class="glass pad">${esc(error.message)} Your saved documents have not been changed.</p>`;}
- return `${title('Printable exams','','home')}${folderError}${examLibraryView(library,{folders,path:workspace.path,creatingFolder:workspace.creatingFolder})}${examBuilderView({bank:pool,registry:sourceRegistry.filter(s=>ids.has(s.id)),subjects:spaceSubjects(),sourceMarkup:sourceTreeMarkup(sourceRegistry.filter(s=>ids.has(s.id)),s=>`<label class="switch-row"><span>${esc(s.title)}</span><input type="checkbox" name="sources" value="${esc(s.id)}" ${selectedSources.includes(s.id)?'checked':''}></label>`),draft,manual:workspace.manual,unlocked:true,parent:workspace.path})}`;
+ return `${title('Print','','home')}${folderError}${examLibraryView(library,{all:!!library.length&&workspace.listAll,search:workspace.search,sort:workspace.sort,folders,path:workspace.path,creatingFolder:workspace.creatingFolder})}${examBuilderView({library,bank:pool,registry:sourceRegistry.filter(s=>ids.has(s.id)),subjects:spaceSubjects(),sourceMarkup:sourceTreeMarkup(sourceRegistry.filter(s=>ids.has(s.id)),s=>`<label class="switch-row"><span>${esc(s.title)}</span><input type="checkbox" name="sources" value="${esc(s.id)}" ${selectedSources.includes(s.id)?'checked':''}></label>`),draft,manual:workspace.manual,unlocked:true,parent:workspace.path})}`;
 }
 
 document.addEventListener('click',event=>{
   const target=event.target.closest('[data-review-source]');if(!target)return;
-  event.preventDefault();event.stopImmediatePropagation();state.reviewSource=target.dataset.reviewSource;if(target.hasAttribute('data-review-whole-source'))state.subject=null;state.reviewTopic='All';state.reviewIndex=0;state.reviewReveal=false;go('question-library');
+  event.preventDefault();event.stopImmediatePropagation();state.reviewSource=target.dataset.reviewSource;state.rvList=null;state.rvReturn=null;if(target.hasAttribute('data-review-whole-source')){state.subject=state.rvScope||null;state.rvReturn='reviewer';}state.reviewTopic='All';state.reviewIndex=0;state.reviewReveal=false;go('question-library');
 },true);
 document.addEventListener('submit',event=>{
   const form=event.target;if(!['exam-form','exam-payment-form'].includes(form.id))return;
@@ -1057,22 +1575,22 @@ document.addEventListener('submit',event=>{
 
   const selectedSubjects=data.getAll('subjects'),selectedSources=data.getAll('sources');
   if(!selectedSubjects.length||!selectedSources.length){showNotice('Select at least one subject and one source.');return;}
-  if(!premiumAccess()&&!state.printableExamUnlocked){const pool=examQuestions(availableQuestions(),{subjects:selectedSubjects,sources:selectedSources,type:data.get('type')}),used=new Set(savedExams().flatMap(e=>e.questions.map(examItemKey))),reserved=new Set(state.quizLibrary.flatMap(e=>(e.session?.ids||[]).filter(id=>e.session?.answers?.[id]!==undefined)));const remaining=pool.filter(q=>!used.has(examItemKey(q))&&!reserved.has(q.id)).length;promptSubscription(!fullAccess()&&!remaining?'You have used all questions in your free question bank for these sources. Subscribe to unlock all sources.':'Printable Word exams require Premium or an existing printable purchase. Choose a subscription to unlock all sources.');return;}
-  const filters={subjects:selectedSubjects,sources:selectedSources,type:data.get('type')},count=Number(data.get('count')),setCount=Number(data.get('setCount'));
+  if(!premiumAccess()&&!state.printableExamUnlocked){const pool=examQuestions(availableQuestions(),{subjects:selectedSubjects,sources:selectedSources,type:data.has('exactMix')?'All':(data.get('type')||'All')}),used=new Set(savedExams().flatMap(e=>e.questions.map(examItemKey))),reserved=new Set(state.quizLibrary.flatMap(e=>(e.session?.ids||[]).filter(id=>e.session?.answers?.[id]!==undefined)));const remaining=pool.filter(q=>!used.has(examItemKey(q))&&!reserved.has(q.id)).length;promptSubscription(!fullAccess()&&!remaining?'You have used all questions in your free question bank for these sources. Subscribe to unlock all sources.':'Printable Word exams require Premium or an existing printable purchase. Choose a subscription to unlock all sources.');return;}
+  const filters={subjects:selectedSubjects,sources:selectedSources,type:data.has('exactMix')?'All':(data.get('type')||'All')},count=Number(data.get('count')),setCount=Number(data.get('setCount'));
   if(!Number.isInteger(count)||count<1){showNotice('Enter a positive whole number of questions.');return;}
   try{
     const previous=accountExams(),parent=normalizeExamPath(data.get('folder'));
     if(!parent.length)throw Error('Enter an exam folder.');
     if(parent.length>=6)throw Error('Use at most five folder levels here to leave room for the set subfolder.');
     const pool=examQuestions(spaceBank(),filters),manual=data.get('selectionMode')==='manual';
-    const used=new Set(previous.filter(x=>sameExamPath(examParentPath(x),parent)).flatMap(x=>x.questions.map(examItemKey)));
-    const candidates=manual?selectManualExamQuestions(spaceBank(),examWorkspace().manual.selected,{count,setCount,mode:data.get('setMode')}):data.get('setMode')==='different'&&data.get('excludeSaved')?pool.filter(q=>!used.has(examItemKey(q))):pool;
+    const typeCounts=!manual&&data.has('exactMix')?mixValues(data,selectedSubjects):null;
+    const candidates=manual?selectManualExamQuestions(spaceBank(),examWorkspace().manual.selected,{count,setCount,mode:data.get('setMode')}):data.get('setMode')==='different'&&data.get('excludeSaved')?unusedExamPool(spaceBank(),pool,savedExams(),parent):pool;
     const options=Object.fromEntries(['title','institution','department','course','set','columns','paperSize'].map(k=>[k,data.get(k)]));
     if(setCount>1&&options.set==='A')options.set='';
     const subjectCounts=manual?null:Object.fromEntries(selectedSubjects.map(id=>[id,Number(data.get('subjectCount:'+id)??(selectedSubjects.length===1?count:0))]));
-    const sets=createExamSets(candidates,{count,setCount,subjectCounts,mode:data.get('setMode'),randomize:!!data.get('random'),options,distribution:{mode:data.get('answerLayout'),counts:['A','B','C','D'].map(k=>Number(data.get('answer'+k)))}}).map(exam=>({...exam,studySpace:state.studySpace,folderPath:[...parent,`Set ${exam.options.set}`],filters,selectionMode:manual?'manual':'automatic'}));
+    const sets=createExamSets(candidates,{count,setCount,subjectCounts,typeCounts,mode:data.get('setMode'),randomize:!!data.get('random'),options,distribution:{mode:data.get('answerLayout'),counts:['A','B','C','D'].map(k=>Number(data.get('answer'+k)))}}).map(exam=>({...exam,studySpace:state.studySpace,folderPath:[...parent,`Set ${exam.options.set}`],filters,selectionMode:manual?'manual':'automatic'}));
     for(const exam of sets)normalizeExamPath(exam.folderPath);
-    storeExams([...sets,...previous],()=>{examWorkspace().path=sets[0].folderPath;state.examPreviewId=sets[0].id;render();});
+    storeExams([...sets,...previous],()=>{examWorkspace().path=sets[0].folderPath;state.examPreviewId=sets[0].id;render();window.scrollTo(0,0);});
   }catch(error){showNotice(error.message,'Exam documents');}
 
 },true);
@@ -1209,7 +1727,7 @@ document.addEventListener('click',event=>{
  if(t.hasAttribute('data-exam-view')){state.examPreviewFull=!state.examPreviewFull;render();return;}if(t.hasAttribute('data-exam-close')){state.examPreviewId=null;render();return;}
  if(!premiumAccess()&&!state.printableExamUnlocked){promptSubscription();return;}
  const id=t.dataset.examOpen||t.dataset.examExport||t.dataset.examShuffle||t.dataset.examUnused||t.dataset.examReselect||t.dataset.examRemove,exam=savedExams().find(x=>x.id===id);if(!exam)return;
- if(t.dataset.examOpen){state.examPreviewId=id;render();return;}
+ if(t.dataset.examOpen){state.examPreviewId=id;render();window.scrollTo(0,0);return;}
  if(t.dataset.examExport){exportSavedExam(exam);return;}
  if(t.dataset.examRemove){askConfirmation('Remove this saved exam from this device? Downloaded Word files are kept.',{type:'remove-exam',id});return;}
  if(t.dataset.examReselect){
@@ -1245,11 +1763,10 @@ document.addEventListener('click',event=>{
 
 function saveAppearance(){state.personalization=appearance(state.personalization);put('appearance',state.personalization);applyAppearance(state.personalization);positionFloatingCalculator(state);}
 document.addEventListener('click',event=>{
- const t=event.target.closest('[data-grant-all],[data-online-only],[data-timed-preset],button[data-surface],button[data-font],[data-appearance-reset],[data-action="confirm-ok"]');if(!t)return;
+ const t=event.target.closest('[data-grant-all],[data-online-only],button[data-surface],button[data-font],[data-appearance-reset],[data-action="confirm-ok"]');if(!t)return;
  if(t.hasAttribute('data-online-only')){state.ownerPage=0;state.onlineOnly=!state.onlineOnly;render();return;}
  if(t.hasAttribute('data-grant-all')&&ownerEligible()&&!state.bulkGrantBusy){askConfirmation('Grant every registered learner +1 day of Pro access? Existing access is extended; Premium benefits are kept. This includes offline users.',{type:'grant-all',uid:state.nativeUid});return;}
  if(t.dataset.action==='confirm-ok'&&state.confirmAction?.type==='grant-all'){event.preventDefault();event.stopImmediatePropagation();const uid=state.confirmAction.uid;state.confirmAction=null;state.overlay=null;state.notice=null;if(!ownerEligible()||uid!==state.nativeUid)return;const operationId=get('bulkGrant.'+uid,null)||quizId();put('bulkGrant.'+uid,operationId);if(get('bulkGrant.'+uid,null)!==operationId){showNotice('Unable to save the grant progress on this device. Free some storage before starting.','Grant not started');return;}state.bulkGrantBusy=true;render();NativeBridge.tournamentCall(JSON.stringify({action:'grantAllPro',operationId}));return;}
- if(t.dataset.timedPreset){const p=TIMED_PRESETS.find(p=>p.id===t.dataset.timedPreset);if(p){Object.assign(state.quizSetup,{type:p.type,count:p.count,timer:true,practice:false});render();}return;}
  if(t.dataset.surface)state.personalization.style=t.dataset.surface;else if(t.dataset.font)state.personalization.font=t.dataset.font;else if(t.hasAttribute('data-appearance-reset'))state.personalization=appearance();else return;saveAppearance();render();
 },true);
 document.addEventListener('input',event=>{if(event.target.hasAttribute('data-appearance-color')){state.personalization.accent=event.target.value;saveAppearance();}if(event.target.hasAttribute('data-calculator-size')){state.personalization.calcSize=Number(event.target.value);saveAppearance();document.querySelectorAll('[data-calculator-size-value]').forEach(el=>el.textContent=state.personalization.calcSize+'%');positionFloatingCalculator(state);}});
@@ -1438,10 +1955,10 @@ document.addEventListener('click',event=>{
  event.preventDefault();event.stopImmediatePropagation();const workspace=examWorkspace();stashExamDraft();
  try{
   if(t.hasAttribute('data-exam-folder')){workspace.path=normalizeExamPath(JSON.parse(t.dataset.examFolder));workspace.creatingFolder=false;render();return;}
-  if(t.hasAttribute('data-exam-new-folder')){workspace.creatingFolder=true;render();document.querySelector('#exam-folder-form input')?.focus();return;}
+  if(t.hasAttribute('data-exam-new-folder')){if(workspace.listAll)workspace.path=[];workspace.listAll=false;workspace.creatingFolder=true;render();document.querySelector('#exam-folder-form input')?.focus();return;}
   if(t.hasAttribute('data-exam-cancel-folder')){workspace.creatingFolder=false;render();return;}
   if(t.hasAttribute('data-exam-start')){
-   const form=document.querySelector('#exam-form');if(form){form.elements.folder.value=workspace.path.length?workspace.path.join(' / '):'ESAS Practice Exams';form.elements.set.value=nextExamSet(savedExams(),normalizeExamPath(form.elements.folder.value));stashExamDraft();}
+   const form=document.querySelector('#exam-form');if(form){form.elements.folder.value=workspace.path.length&&!workspace.listAll?workspace.path.join(' / '):'ESAS Practice Exams';form.elements.set.value=nextExamSet(savedExams(),normalizeExamPath(form.elements.folder.value));stashExamDraft();render();}
    document.querySelector('#exam-builder')?.scrollIntoView({behavior:'smooth',block:'start'});document.querySelector('#exam-form [name="title"]')?.focus({preventScroll:true});return;
   }
   if(t.hasAttribute('data-exam-open-picker'))workspace.manual.open=true;
@@ -1458,9 +1975,10 @@ document.addEventListener('submit',event=>{
 },true);
 document.addEventListener('change',event=>{
  if(event.target.hasAttribute('data-exam-select')){const selected=new Set(examWorkspace().manual.selected);if(event.target.checked)selected.add(event.target.dataset.examSelect);else selected.delete(event.target.dataset.examSelect);examWorkspace().manual.selected=[...selected];stashExamDraft();render();return;}
- if(event.target.closest('#exam-form')&&(['selectionMode','subjects','sources','type','count','setCount','setMode'].includes(event.target.name)||event.target.name.startsWith('subjectCount:'))){stashExamDraft();if(['subjects','count'].includes(event.target.name)){const draft=new URLSearchParams(state.examDraft),ids=draft.getAll('subjects'),total=Number(draft.get('count'));ids.forEach((id,i)=>draft.set('subjectCount:'+id,String(Math.floor(total/ids.length)+(i<total%ids.length?1:0))));state.examDraft=[...draft.entries()];state.examDraftPrepared=true;}examWorkspace().manual.page=0;render();}
+ if(event.target.closest('#exam-form')&&((event.target.name==='folder'&&event.target.form?.elements.exactMix?.checked)||['selectionMode','subjects','sources','type','count','setCount','setMode','exactMix','excludeSaved'].includes(event.target.name)||event.target.name.startsWith('subjectCount:'))){stashExamDraft();if(['subjects','count'].includes(event.target.name)){const draft=new URLSearchParams(state.examDraft),ids=draft.getAll('subjects'),total=Number(draft.get('count'));ids.forEach((id,i)=>draft.set('subjectCount:'+id,String(Math.floor(total/ids.length)+(i<total%ids.length?1:0))));state.examDraft=[...draft.entries()];state.examDraftPrepared=true;}examWorkspace().manual.page=0;render();}
 });
 document.addEventListener('input',event=>{
+ if(event.target.hasAttribute('data-print-count')){refreshExamMix(event.target.form);stashExamDraft();return;}
  if(event.target.closest('#exam-form')&&['count','setCount'].includes(event.target.name)){stashExamDraft();const data=new FormData(event.target.closest('form')),summary=document.querySelector('.exam-selection-summary');if(summary&&data.get('selectionMode')==='manual')summary.textContent=`${examWorkspace().manual.selected.length} selected · Select exactly ${Number(data.get('count'))*(data.get('setMode')==='different'?Number(data.get('setCount')):1)} questions for this configuration.`;return;}
  if(!event.target.hasAttribute('data-exam-search'))return;const workspace=examWorkspace(),position=event.target.selectionStart;workspace.manual.search=event.target.value;workspace.manual.page=0;state.examPickerReset=true;stashExamDraft();render();const input=document.querySelector('[data-exam-search]');input?.focus({preventScroll:true});if(position!==null)input?.setSelectionRange(position,position);
 });
@@ -1486,7 +2004,13 @@ document.addEventListener('click',event=>{
  const inputs=[...document.querySelectorAll(`#exam-form input[name="${field}"]`)];
  const checked=!inputs.every(input=>input.checked);
  for(const input of inputs)input.checked=checked;
- stashExamDraft();render();
+ stashExamDraft();
+ if(field==='subjects'){
+  const draft=new URLSearchParams(state.examDraft);
+  for(const key of [...draft.keys()])if(key.startsWith('subjectCount:'))draft.delete(key);
+  state.examDraft=[...draft.entries()];state.examDraftPrepared=true;
+ }
+ render();
 },true);
 
 document.addEventListener('click',event=>{
@@ -1516,7 +2040,7 @@ function loadAccountStudy(){
     if(entry)state.session.libraryId=entry.id;
   }
   state.rankProgress=migrateRankProgress(state.rankProgress,rankSubjectIds);
-  state.quizPreferences=quizPreferences(get(quizPreferencesKey(),null));state.renameQuizId=null;
+  resetReviewer();resetMore();state.quizPreferences=quizPreferences(get(quizPreferencesKey(),null));state.renameQuizId=null;state.quizBrowse={};delete state.quizSetup.mixCounts;delete state.quizSetup.exactMix;delete state.quizSetup.quizName;
   state.entitlementReady=false;clearTimeout(draftTimer);state.legacyOcrAvailable=false;state.legacyOcrText='';state.libraryQuery='';state.librarySubject='';state.librarySource='';state.libraryPage=0;state.pendingNoteSave=null;state.backupPreview=null;state.scanOperation=null;state.accountStatus=null;state.noteDraft=get('noteDraft',null);state.ocrDraft=get('ocrDraft',null);state.offlineState='unavailable';state.offlineUpdate=false;state.backPages=[];state.editNote=null;state.scanText=state.ocrDraft?.text||'';state.pickedResourceName='';
 }
 function storageBanner(){
@@ -1556,9 +2080,55 @@ function questionNavigator(session){
   const open=state.questionNavigation?.key===key&&state.questionNavigation.open;
   return `<details class="question-navigation" data-nav-question="${esc(key)}" ${open?'open':''}><summary data-question-summary><span>Question navigation</span><small>${session.index+1} / ${session.ids.length}</small></summary><p class="small muted navigation-legend">✓ Answered · ⚑ Marked · Highlighted: current</p><div class="question-grid">${session.ids.map((id,index)=>{const answered=Number.isInteger(session.answers[id]),marked=session.reviewMarks?.includes(id);return `<button class="pill ${index===session.index?'active':''}" data-question-index="${index}" aria-label="Question ${index+1}, ${answered?'answered':'unanswered'}${marked?', marked for review':''}" ${index===session.index?'aria-current="step"':''}>${index+1}${answered?' ✓':''}${marked?' ⚑':''}</button>`;}).join('')}</div></details>`;
 }
+function coachReport(){
+ const type=state.coachType||'All';
+ return studyCoach(spaceQuizLibrary(),availableQuestions(),{...state.quizSetup,type});
+}
 function studyDetails(){
-  const summary=studyOverview(spaceBank(),spaceQuizLibrary(),recordSpace(state.session)===state.studySpace?state.session:null);
-  return `${title('Study progress','SAVED ANSWERS ON THIS DEVICE','home')}${recommendationsView()}<p>${summary.answered} answers · ${summary.accuracy===null?'No accuracy yet':summary.accuracy+'% accuracy'}</p><div class="result-breakdown">${subjects.map(item=>{const row=studyOverview(questionBank,state.quizLibrary,state.session,item.id);return `<section class="glass pad"><h3>${esc(item.name)}</h3><p>${row.answered} answers · ${row.accuracy===null?'No accuracy yet':row.accuracy+'% accuracy'}</p></section>`;}).join('')}</div><button class="btn" data-go="quiz">Saved attempts and results</button>`;
+ const report=coachReport(),{total,weeks,subjects:rows,types,repeated,questions,reviews}=report;
+ const focus=report.topics.filter(row=>row.priority&&row.accuracy<80).slice(0,3);
+ const label=row=>esc(subject(row.subject).name);
+ const metric=row=>row.answered?`${row.accuracy}% · ${row.correct}/${row.answered}`:'No answers';
+ const rowView=(row,name)=>`<div class="coach-row">
+  <div><strong>${name}</strong><span>${metric(row)}</span></div>
+  <div class="meter"><i style="width:${row.accuracy}%"></i></div>
+  ${row.items.size<5?`<small>${row.items.size} of 5 distinct questions</small>`:''}
+ </div>`;
+ const [current,previous]=weeks,delta=current.accuracy-previous.accuracy;
+ const trend=current.answered>=5&&previous.answered>=5?`${delta>0?'+':''}${delta} percentage points`:'5 completed answers per week needed';
+ const gap=types.filter(row=>row.items.size>=5).sort((a,b)=>a.accuracy-b.accuracy);
+ const compare=gap.length===2&&gap[0].accuracy!==gap[1].accuracy?`<p>${esc(gap[0].type)} trails by ${gap[1].accuracy-gap[0].accuracy} percentage points</p>`:'';
+ const count=questions.length;
+ return `${title('Study Coach',total.answered?`${total.answered} answer${total.answered===1?'':'s'} · Saved practice`:'Study progress','home')}
+ <div class="coach">
+  <section class="coach-plan">
+   <div class="coach-head"><h2>Today’s practice</h2><span>${new Date().toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span></div>
+   <div class="coach-types" role="group" aria-label="Practice type">${['All','Terminology','Solving'].map(type=>`<button data-coach-type="${type}" aria-pressed="${(state.coachType||'All')===type}">${type}</button>`).join('')}</div>
+   ${count?`<h3>${questions.every(q=>q.topic===questions[0].topic&&q.subject===questions[0].subject)?esc(questions[0].topic||subject(questions[0].subject).name):questions.every(q=>q.subject===questions[0].subject)?esc(subject(questions[0].subject).name):'Mixed practice'}</h3>
+    <p>${reviews} due for review · ${count-reviews} new</p>
+    <button class="btn wide" data-coach-start>Practice ${count} question${count===1?'':'s'} ${uiIcon('arrow')}</button>`:'<p>No new or due questions match your filters.</p>'}
+   <button class="link-button" data-go="practice">Subjects &amp; sources ›</button>
+  </section>
+  ${total.answered?`<section><div class="coach-head"><h2>Accuracy</h2><span>${metric(total)}</span></div>
+   ${types.map(row=>rowView(row,esc(row.type))).join('')}${compare}</section>
+  <section><h2>Weekly trend</h2><div class="coach-week"><div>Last 7 days<strong>${metric(current)}</strong></div><div>Previous 7 days<strong>${metric(previous)}</strong></div></div><small>${trend} · Finished quizzes</small></section>
+  ${focus.length?`<section><h2>Topics to review</h2>${focus.map(row=>rowView(row,esc(row.topic||'General')+' · '+label(row))).join('')}</section>`:''}
+  ${repeated.length?`<section><h2>Repeated mistakes</h2>${repeated.slice(0,3).map(({item,misses})=>`<details><summary>${esc(item.topic||subject(item.subject).name)} · ${misses} misses</summary><p>${esc(item.prompt)}</p></details>`).join('')}</section>`:''}
+  <section><h2>Subjects</h2>${rows.map(row=>rowView(row,label(row))).join('')}</section>`:
+  '<section><h2>Study progress</h2><p>Answer five different questions in a topic to see where to focus.</p></section>'}
+  <button class="btn secondary wide" data-go="quiz">Saved quizzes</button>
+ </div>`;
+}
+
+function startCoach(){
+ if(state.page!=='study-details'||state.pendingCompletion||state.committingQuiz)return;
+ const {questions}=coachReport();
+ if(!questions.length){render();return;}
+ archiveActiveQuiz();
+ const setup={subjects:[...new Set(questions.map(q=>q.subject))],sources:[...new Set(questions.map(q=>q.sourceId))],
+  type:'All',practice:true,count:questions.length,shuffleChoices:state.quizSetup.shuffleChoices};
+ beginPractice(questions,setup,'Daily review');
+
 }
 // One shared back operation for Android and browser navigation.
 function studyBack(){
@@ -1602,9 +2172,9 @@ document.addEventListener('click',event=>{
 window.addEventListener?.('beforeunload',event=>{if(studyStore.status().dirty){event.preventDefault();event.returnValue='';}});
 
 function recommendationsView(){
- const rows=recommendedTopics(spaceQuizLibrary(),availableQuestions());
- if(!rows.length)return "";
- return `<section class="review-recommendations"><h2>Recommended next review</h2>${rows.slice(0,3).map(row=>`<button class="action-row" data-recommend-topic="${esc(row.topic)}" data-recommend-subject="${esc(row.subject)}"><span class="grow"><strong>${esc(subject(row.subject).name)} · ${esc(row.topic)}</strong><small>${row.incorrect} incorrect of ${row.answered} answered · ${Math.round(row.incorrect/row.answered*100)}% missed</small></span><span>Practice ›</span></button>`).join('')}</section>`;
+ const row=recommendedTopics(spaceQuizLibrary(),availableQuestions()).find(r=>r.incorrect/r.answered>.2);
+ if(!row)return '';
+ return `<button class="coach-hint" data-recommend-topic="${esc(row.topic)}" data-recommend-subject="${esc(row.subject)}"><strong>Review · ${esc(row.topic||subject(row.subject).name)}</strong><span>${row.incorrect} incorrect of ${row.answered} answered ›</span></button>`;
 }
 function startTopicPractice(subjectId,topic){
  const pool=availableQuestions().filter(q=>q.subject===subjectId&&q.topic===topic);
@@ -1613,12 +2183,20 @@ function startTopicPractice(subjectId,topic){
  go('practice');
 }
 document.addEventListener('click',event=>{
+ const type=event.target.closest('[data-coach-type]')?.dataset.coachType;
+ if(type&&state.page==='study-details'){
+  state.coachType=type;render();
+  document.querySelector('.coach-types [aria-pressed=true]')?.focus({preventScroll:true});
+  return;
+ }
+ if(event.target.closest('[data-coach-start]')){startCoach();return;}
  const target=event.target.closest('[data-topic-practice],[data-clear-topic],[data-recommend-topic],[data-saved-question]');if(!target)return;
  if(target.hasAttribute('data-topic-practice')){startTopicPractice(state.subject,state.topic||subject(state.subject).topics[0]);return;}
  if(target.hasAttribute('data-clear-topic')){delete state.quizSetup.topic;render();return;}
  if(target.hasAttribute('data-recommend-topic')){startTopicPractice(target.dataset.recommendSubject,target.dataset.recommendTopic);return;}
  const q=questionIndex.get(target.dataset.savedQuestion);if(!q||!visibleQuestionBank().some(item=>item.id===q.id))return;
- state.subject=q.subject;state.reviewSource=q.sourceId;state.reviewTopic='All';state.reviewReveal=false;state.reviewIndex=reviewQuestions().findIndex(item=>item.id===q.id);go('question-library');
+ const rows=reviewerBookmarks();
+ locateReview(q,rows.some(item=>item.id===q.id)?rows:[q],state.page);
 });
 
 function captureNoteDraft(){
@@ -1684,22 +2262,50 @@ document.addEventListener('click',event=>{
 function accountStatusPanel(){const x=state.accountStatus;if(!x)return '';const labels={loading:'Checking account access…',cached:'Cached account data',fresh:'Account access checked online',failed:'Could not check account access. Existing expiry rules still apply.'};return `<div class="account-status-strip ${x.status==='failed'?'status-failed':''}"><div><strong>Account connection</strong><small role="status">${esc(labels[x.status]||'Account status unavailable')}</small></div><button class="link-button" data-account-retry aria-label="Check account access again">↻ Check again</button></div>`;}
 
 function explanationView(q){if(!SHOW_QUESTION_EXPLANATIONS)return '';const approved=reviewedExplanation(q);return approved?`<section class="notice"><strong>Reviewed explanation</strong><p>${esc(approved.explanation)}</p>${approved.formula?`<p>Formula: ${esc(approved.formula)}</p>`:''}<small>Reviewed ${esc(approved.reviewDate)} · ${approved.references.map(r=>esc(r.title+' · '+r.edition+' · p. '+r.page)).join('; ')}</small></section>`:q.explanation?`<section class="notice"><strong>Source explanation · review status not recorded</strong><p>${esc(q.explanation)}</p></section>`:'';}
+function questionResult(q){
+ const src=sourceIndex.get(q.sourceId);
+ return `<button class="action-row rv-question" data-search-question="${esc(q.id)}"><span class="grow"><small>${esc(subject(q.subject).name)} · ${esc(q.type)}${isScorableQuestion(q)?'':' · Review only'}</small><strong>${esc(q.prompt)}</strong><small>${esc(src?.title||q.sourceId)}${q.number?' · #'+esc(q.number):''}</small></span><span>${state.bookmarks.includes(q.id)?'★':'›'}</span></button>`;
+}
+function questionFilters(){
+ return {query:state.libraryQuery,subject:state.librarySubject,source:state.librarySource,topic:state.libraryTopic,type:state.libraryType,marked:state.libraryMarked,bookmarks:state.bookmarks,page:state.libraryPage};
+}
+function questionResults(bank){
+ const found=searchQuestions(bank,questionFilters());
+ return `<div class="rv-line"><p role="status">${found.total} results · page ${found.page+1} of ${found.pages}</p><button class="link-button" data-rv-reset>Reset</button></div>
+ ${found.rows.map(questionResult).join('')||'<p class="empty">No matching questions. Try another term or broaden the filters.</p>'}
+ ${found.pages>1?`<div class="row"><button class="btn secondary grow" data-search-page="${found.page-1}" ${found.page===0?'disabled':''}>Previous</button><button class="btn secondary grow" data-search-page="${found.page+1}" ${found.page+1>=found.pages?'disabled':''}>Next</button></div>`:''}`;
+}
 function questionSearchView(){
- const bank=visibleQuestionBank(),found=searchQuestions(bank,{query:state.libraryQuery,subject:state.librarySubject,source:state.librarySource,page:state.libraryPage});
- return `${title('Search questions','ACCESSIBLE SOURCE QUESTIONS','reviewer')}<form id="question-search-form" class="glass pad"><label class="field">Question text<input name="query" value="${esc(state.libraryQuery||'')}" placeholder="Search prompts or topics"></label><label class="field">Subject<select name="subject"><option value="">All subjects</option>${subjects.map(s=>`<option value="${s.id}" ${state.librarySubject===s.id?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label><label class="field">Source<select name="source"><option value="">All sources</option>${sourceRegistry.filter(s=>bank.some(q=>q.sourceId===s.id)&&(!state.librarySubject||s.subjectIds.includes(state.librarySubject))).map(s=>`<option value="${esc(s.id)}" ${state.librarySource===s.id?'selected':''}>${esc(s.title)}</option>`).join('')}</select></label><button class="btn" type="submit">Search</button></form><p role="status">${found.total} results · page ${found.page+1} of ${found.pages}</p>${found.rows.map(q=>`<button class="action-row" data-search-question="${esc(q.id)}"><span class="grow"><strong>${esc(q.prompt)}</strong><small>${esc(subject(q.subject).name)} · ${esc(q.topic)} · ${isScorableQuestion(q)?'Scored':'Review-only'}</small></span></button>`).join('')||'<p class="empty">No matching questions. Try another term or broaden the filters.</p>'}<div class="row"><button class="btn secondary" data-search-page="${found.page-1}" ${found.page===0?'disabled':''}>Previous</button><button class="btn secondary" data-search-page="${found.page+1}" ${found.page+1===found.pages?'disabled':''}>Next</button></div>`;
+ const bank=visibleQuestionBank(),ids=new Set(bank.filter(q=>!state.librarySubject||q.subject===state.librarySubject).map(q=>q.sourceId));
+ const sources=sourceRegistry.filter(s=>ids.has(s.id));
+ const options=(rows,current)=>rows.map(([id,label])=>`<option value="${esc(id)}" ${current===id?'selected':''}>${esc(label)}</option>`).join('');
+ return `${title('Questions','',state.libraryBack||'reviewer')}
+ <form id="question-search-form">
+ <div class="print-find"><input aria-label="Question text" name="query" type="search" value="${esc(state.libraryQuery||'')}" placeholder="Question text or topic"><button class="btn" type="submit">Search</button></div>
+ <div class="rv-controls"><select aria-label="Subject" name="subject"><option value="">All subjects</option>${options(spaceSubjects().map(s=>[s.id,s.name]),state.librarySubject)}</select>
+ <select aria-label="Question type" name="type">${options([['','All types'],['Terminology','Terminology'],['Solving','Solving']],state.libraryType)}</select></div>
+ <select aria-label="Source" name="source"><option value="">All sources</option>${options(sources.map(s=>[s.id,s.title]),state.librarySource)}</select>
+ <div class="rv-tabs">${[['','All'],['scored','Scored'],['held','Review only'],['saved','Saved']].map(([id,label])=>`<button type="button" data-rv-marked="${id}" aria-pressed="${(state.libraryMarked||'')===id}">${label}</button>`).join('')}</div>
+ ${state.libraryTopic?`<button class="pill active" type="button" data-rv-topic-clear>${esc(state.libraryTopic)} ×</button>`:''}</form>
+ <section data-question-results>${questionResults(bank)}</section>`;
 }
 function attemptHistoryView(){
  const rows=historyEntries(spaceQuizLibrary(),{mode:state.historyMode||'all',query:state.historyQuery||''}),first=rows[0],second=rows[1];
  return `${title('Completed attempts','SAVED HISTORICAL RESULTS','quiz')}<form id="history-filter-form"><label class="field">Find attempts<input name="query" value="${esc(state.historyQuery||'')}"></label><label class="field">Mode<select name="mode">${['all','practice','retry'].map(mode=>`<option ${state.historyMode===mode?'selected':''}>${mode}</option>`).join('')}</select></label><button class="btn secondary">Filter history</button></form>${comparableAttempts(first,second)?`<section class="notice"><strong>Latest comparable attempts</strong><p>${second.result.correct}/${second.result.total} → ${first.result.correct}/${first.result.total}. Same question set and mode.</p></section>`:'<p class="small muted">Comparison requires two completed, non-retry attempts with the same question set and mode.</p>'}${rows.map(row=>`<button class="action-row" data-open-quiz="${esc(row.id)}"><span class="grow"><strong>${esc(savedQuizName(row))} · ${row.result.correct}/${row.result.total}</strong><small>${esc(row.result.mode)} · ${row.result.unanswered??row.result.ids.filter(id=>row.result.answers[id]===undefined).length} unanswered · ${row.result.seconds||0}s · ${new Date(row.result.finishedAt).toLocaleString()}</small></span></button>`).join('')||'<p class="empty">No completed attempts match.</p>'}`;
 }
 document.addEventListener('submit',event=>{
- if(event.target.id==='question-search-form'){event.preventDefault();const f=new FormData(event.target);state.libraryQuery=String(f.get('query')||'');state.librarySubject=String(f.get('subject')||'');state.librarySource=String(f.get('source')||'');state.libraryPage=0;render();}
+ if(event.target.id==='question-search-form'){event.preventDefault();runQuestionSearch(event.target);render();}
  if(event.target.id==='history-filter-form'){event.preventDefault();const f=new FormData(event.target);state.historyQuery=String(f.get('query')||'');state.historyMode=String(f.get('mode')||'all');render();}
 });
 document.addEventListener('click',event=>{
  const el=event.target.closest('[data-diagram-open],[data-diagram-zoom],[data-calculator-expanded],[data-search-page],[data-search-question]');if(!el)return;
- if(el.hasAttribute('data-search-page')){state.libraryPage=Number(el.dataset.searchPage);render();return;}
- if(el.hasAttribute('data-search-question')){const q=visibleQuestionBank().find(q=>q.id===el.dataset.searchQuestion);if(!q)return;state.questionSearchScroll=window.scrollY;state.subject=q.subject;state.reviewSource=q.sourceId;state.reviewTopic='All';state.reviewIndex=reviewQuestions().findIndex(x=>x.id===q.id);state.searchReturn=true;go('question-library');return;}
+ if(el.hasAttribute('data-search-page')){state.libraryPage=Number(el.dataset.searchPage);render();document.querySelector('[data-question-results]')?.scrollIntoView({block:'start'});return;}
+ if(el.hasAttribute('data-search-question')){
+  const fromTopic=state.page==='lesson';
+  const rows=matchingQuestions(visibleQuestionBank(),fromTopic?{subject:state.subject,topic:state.topic}:questionFilters());
+  const q=rows.find(q=>q.id===el.dataset.searchQuestion);if(!q)return;
+  state.questionSearchScroll=window.scrollY;locateReview(q,rows,state.page);return;
+ }
  if(el.hasAttribute('data-calculator-expanded')){state.calcExpandedControls=!state.calcExpandedControls;render();positionFloatingCalculator(state);return;}
  if(el.hasAttribute('data-diagram-open')){const q=(state.session?.questions||[]).find(q=>q.id===el.dataset.diagramOpen)||(state.lastResult?.questions||[]).find(q=>q.id===el.dataset.diagramOpen)||questionIndex.get(el.dataset.diagramOpen);if(q&&questionDiagram(q)){state.diagramQuestion=q;state.diagramZoom=100;state.overlay='diagram';render();}return;}
  state.diagramZoom=el.dataset.diagramZoom==='fit'?100:Math.max(50,Math.min(400,(state.diagramZoom||100)+(el.dataset.diagramZoom==='in'?25:-25)));render();
@@ -1809,3 +2415,47 @@ for(const name of ['entitlement','profileDetails','accountStatus','messages','ac
     else apply(result);
   };
 }
+document.addEventListener('click',event=>{
+ const button=event.target.closest('[data-print-even],[data-print-list],[data-print-size],[data-print-back]');
+ if(!button)return;
+ event.preventDefault();event.stopImmediatePropagation();
+ if(button.hasAttribute('data-print-back')){document.querySelector('#print-questions')?.scrollIntoView({block:'start'});return;}
+ if(button.dataset.printSize){
+  const input=button.form.elements.count;
+  input.value=button.dataset.printSize;
+  input.dispatchEvent(new Event('change',{bubbles:true}));return;
+ }
+ if(button.hasAttribute('data-print-even')){
+  refreshExamMix(button.form,true);stashExamDraft();return;
+ }
+ const workspace=examWorkspace();
+ workspace.listAll=button.dataset.printList==='all';
+ workspace.creatingFolder=false;render();
+},true);
+document.addEventListener('input',event=>{
+ const input=event.target;
+ if(!input.hasAttribute('data-print-search'))return;
+ const caret=input.selectionStart;
+ examWorkspace().search=input.value;
+ render();
+ const next=document.querySelector('[data-print-search]');
+ next?.focus({preventScroll:true});next?.setSelectionRange(caret,caret);
+});
+document.addEventListener('change',event=>{
+ if(event.target.hasAttribute('data-print-sort')){examWorkspace().sort=event.target.value;render();}
+});
+document.addEventListener('submit',event=>{
+ const form=event.target,id=form.dataset?.printEdit;
+ if(!id)return;
+ event.preventDefault();event.stopImmediatePropagation();
+ if(!premiumAccess()&&!state.printableExamUnlocked){promptSubscription();return;}
+ try{
+  const exam=savedExams().find(x=>x.id===id);
+  if(!exam)throw Error('This set is no longer available.');
+  const data=new FormData(form),edited=editExamDetails(exam,data.get('title'),data.get('folder'));
+  storeExams(accountExams().map(row=>row.id===id&&recordSpace(row)===state.studySpace?edited:row),()=>{
+   const workspace=examWorkspace();
+   workspace.path=edited.folderPath;workspace.search='';render();
+  },id);
+ }catch(error){showNotice(error.message,'Saved exams');}
+},true);

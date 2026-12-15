@@ -1,8 +1,19 @@
+import {isScorableQuestion} from './quiz-engine.js';
 import {savedQuizName} from './quiz-library.js';
 const normalize=value=>String(value||'').normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim();
-export function searchQuestions(bank,{query='',subject='',source='',page=0}={}){
+export function matchingQuestions(bank,{query='',subject='',source='',topic='',type='',marked='',bookmarks=[]}={}){
  const terms=normalize(query).split(' ').filter(Boolean);
- const rows=bank.filter(q=>(!subject||q.subject===subject)&&(!source||q.sourceId===source)&&terms.every(term=>normalize(q.prompt+' '+q.topic).includes(term)));
+ const saved=new Set(bookmarks);
+ return bank.filter(q=>{
+  if(subject&&q.subject!==subject||source&&q.sourceId!==source||topic&&q.topic!==topic||type&&q.type!==type)return false;
+  if(marked==='saved'&&!saved.has(q.id)||marked==='held'&&isScorableQuestion(q)||marked==='scored'&&!isScorableQuestion(q))return false;
+  if(!terms.length)return true;
+  const text=normalize(q.prompt+' '+(q.topic||''));
+  return terms.every(term=>text.includes(term));
+ });
+}
+export function searchQuestions(bank,filters={}){
+ const rows=matchingQuestions(bank,filters),page=filters.page||0;
  const pages=Math.max(1,Math.ceil(rows.length/30)),index=Math.max(0,Math.min(pages-1,Math.trunc(page)||0));
  return {rows:rows.slice(index*30,index*30+30),total:rows.length,page:index,pages};
 }
