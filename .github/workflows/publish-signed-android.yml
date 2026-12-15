@@ -11,7 +11,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: signed-android-v2.11.0
+  group: signed-android-v2.12.0
   cancel-in-progress: false
 
 jobs:
@@ -20,23 +20,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 290759934d89a66958bd6e00f9834f06677b66de # release-staging/v2.11.0
+          ref: af2165c7e8e74b87e2f0e4f222cd2904ab0376b4 # release-staging/v2.12.0
           persist-credentials: false
 
       - name: Reassemble and verify the signed APK
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/distribution"
-          output="$RUNNER_TEMP/distribution/ESAS-Reviewer-v2.11.0.apk"
+          output="$RUNNER_TEMP/distribution/ESAS-Reviewer-v2.12.0.apk"
           for part in publish-parts/apk-*.b64; do base64 --decode "$part"; done > "$output"
-          cp publish-parts/ESAS-Reviewer-v2.11.0.apk.sha256 "$RUNNER_TEMP/distribution/"
-          (cd "$RUNNER_TEMP/distribution" && sha256sum --check ESAS-Reviewer-v2.11.0.apk.sha256)
-          echo "f7e537c9618dbd8a87495c6adb49f9fe11b1659ed96a2ce88391f4e7db4f9b46  $output" | sha256sum --check -
+          cp publish-parts/ESAS-Reviewer-v2.12.0.apk.sha256 "$RUNNER_TEMP/distribution/"
+          (cd "$RUNNER_TEMP/distribution" && sha256sum --check ESAS-Reviewer-v2.12.0.apk.sha256)
+          echo "8f4c1b5378feb838f7922c69887c48c36693eb241bc4c7295b6d23dd1d6231af  $output" | sha256sum --check -
           build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
           certificate="$("$build_tools/apksigner" verify --print-certs "$output" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)"
           test "$certificate" = "36bf60209d2be4ef49ef0620f5513bed808f167af0619193f96f1b43bad4f358"
           "$build_tools/aapt" dump badging "$output" > "$RUNNER_TEMP/esas-apk-info.txt"
-          grep -E "^package: name='com\.kezero\.esasreviewer' versionCode='32' versionName='2\.11\.0'" "$RUNNER_TEMP/esas-apk-info.txt"
+          grep -E "^package: name='com\.kezero\.esasreviewer' versionCode='33' versionName='2\.12\.0'" "$RUNNER_TEMP/esas-apk-info.txt"
 
       - name: Publish the versioned APK before advertising the update
         env:
@@ -44,10 +44,10 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/distribution"
-          if gh release view v2.11.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view v2.12.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             mkdir existing
-            gh release download v2.11.0 --repo "$GITHUB_REPOSITORY" --pattern 'ESAS-Reviewer-v2.11.0.apk' --dir existing
-            cmp ESAS-Reviewer-v2.11.0.apk existing/ESAS-Reviewer-v2.11.0.apk
+            gh release download v2.12.0 --repo "$GITHUB_REPOSITORY" --pattern 'ESAS-Reviewer-v2.12.0.apk' --dir existing
+            cmp ESAS-Reviewer-v2.12.0.apk existing/ESAS-Reviewer-v2.12.0.apk
           else
-            gh release create v2.11.0 ESAS-Reviewer-v2.11.0.apk ESAS-Reviewer-v2.11.0.apk.sha256 --repo "$GITHUB_REPOSITORY" --title "ESAS Reviewer v2.11.0" --notes "Improved saving for large quizzes and exam libraries. Includes study spaces, three themes, profile avatars, messaging, notifications and updated owner tools."
+            gh release create v2.12.0 ESAS-Reviewer-v2.12.0.apk ESAS-Reviewer-v2.12.0.apk.sha256 --repo "$GITHUB_REPOSITORY" --title "ESAS Reviewer v2.12.0" --notes "New engineering avatars and offline Study Coach. Resume from Home, customize Quiz and Print by subject, browse Reviewer faster and pin shortcuts in More."
           fi
