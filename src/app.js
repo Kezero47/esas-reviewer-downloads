@@ -42,12 +42,15 @@ import {CONTENT_STATUSES,blankManagedQuestion,filterManagedQuestions,managedFold
 import {signOutMode} from './auth-flow.js';
 import {accessLabel,accessibleQuestions,filterUsers,hasFullAccess,hasPremiumAccess} from './access-policy.js';
 
+import {dcSubject,withDcPreview} from './dc-preview.js';
+subjects.push(dcSubject);
+setResourceCatalog(withDcPreview({questions:questionBank,sources:sourceRegistry}));
 let questionIndex=new Map(questionBank.map(q=>[q.id,q])),sourceIndex=new Map(sourceRegistry.map(s=>[s.id,s]));
 function refreshBankIndexes(){loadReviewedExplanations(questionBank);questionIndex=new Map(questionBank.map(q=>[q.id,q]));sourceIndex=new Map(sourceRegistry.map(s=>[s.id,s]));}
 const root=document.querySelector('#app');
 const focusManager=createFocusManager(document);
 loadReviewedExplanations(questionBank);
-const publicConfig=window.ESAS_PUBLIC_CONFIG||{apkDownloadUrl:'./downloads/ESAS-Reviewer-v2.12.0.apk',apkVersion:'Version 2.12.0',minimumAndroid:'Android 8.0 or newer'};
+const publicConfig=window.ESAS_PUBLIC_CONFIG||{apkDownloadUrl:'./downloads/ESAS-Reviewer-v2.13.0.apk',apkVersion:'Version 2.13.0',minimumAndroid:'Android 8.0 or newer'};
 const studyStore=createStudyStore(localStorage,globalThis.indexedDB,failed=>{
   if(failed||document.querySelector('.storage-warning'))render();
   else if(!studyStore.status().saving){
@@ -77,8 +80,8 @@ restoreCalculator(state,get('calcDevice',{}));
 state.quizLibrary=migrateQuizLibrary(get('quizLibrary',[]),state.session,state.lastResult);put('quizLibrary',state.quizLibrary);if(state.session?.mode!=='ranked'&&state.session?.ids){const entry=state.quizLibrary.find(x=>JSON.stringify(x.session.ids)===JSON.stringify(state.session.ids)&&x.status!=='Completed');if(entry)state.session.libraryId=entry.id;}state.sourceExpanded=new Set();state.sourceOrganization=get('sourceOrganization',[]);state.lastRenderedPage=null;
 state.sourceDetailsId='';state.reviewSource='';state.printableExamUnlocked=false;
 state.premiumUntil=0;state.trialUntil=0;state.accessSource='Free';state.paymentFeedInitialized=false;
-state.config={...state.config,latestVersionCode:Math.max(33,Number(state.config.latestVersionCode)||0),latestVersionName:'2.12.0',updateUrl:publicConfig.apkDownloadUrl,currentVersionCode:33,currentVersionName:'2.12.0'};
-state.updateStatus={checking:!!window.NativeBridge,available:false,currentVersionCode:33,currentVersionName:'2.12.0',latestVersionCode:33,latestVersionName:'2.12.0'};
+state.config={...state.config,latestVersionCode:Math.max(34,Number(state.config.latestVersionCode)||0),latestVersionName:'2.13.0',updateUrl:publicConfig.apkDownloadUrl,currentVersionCode:34,currentVersionName:'2.13.0'};
+state.updateStatus={checking:!!window.NativeBridge,available:false,currentVersionCode:34,currentVersionName:'2.13.0',latestVersionCode:34,latestVersionName:'2.13.0'};
 const rankSubjectIds=[...new Set(playableQuestions.map(question=>question.subject))];
 state.rankProgress=migrateRankProgress(get('rankProgress',{}),rankSubjectIds);
 state.rankSessions=get('rankSessions',{});
@@ -155,7 +158,7 @@ if(ownerEligible()&&fresh.length&&(!state.overlay||state.overlay==='notice'))sho
 },activationCodes(result){const x=JSON.parse(result);if(!ownerEligible()||(x.uid&&x.uid!==state.nativeUid))return;state.activationCodes=x.items||[];render()},resourcePicked(result){state.pickedResourceName=JSON.parse(result).fileName||'';render()},updateAvailable(result){state.updateInfo=JSON.parse(result);render()},operation(result){const x=JSON.parse(result);if(!x.error&&x.message==='Profile picture updated.'&&state.nativeUid)put(avatarKey(state.nativeUid),'photo');showNotice(x.message||x.error||'Done',x.error?'Could not complete':'Completed');if(window.NativeBridge&&!x.error){NativeBridge.loadAccountData();NativeBridge.loadSubmissions()}}});
 Object.assign(window.esasNative,{
   qrphCheckout(result){const x=JSON.parse(result);state.qrphBusy=false;if(x.error)showNotice(x.error,'QR Ph payment');else render()},
-  config(result){const x=JSON.parse(result);if(Array.isArray(x.sourceOrganization)){state.sourceOrganization=x.sourceOrganization;put('sourceOrganization',state.sourceOrganization);}state.config={...state.config,...x};if(Number(state.config.latestVersionCode||0)<33){state.config.latestVersionCode=33;state.config.latestVersionName='2.12.0';state.config.updateUrl=publicConfig.apkDownloadUrl}state.supportEnabled=x.gcashEnabled!==false;render()},
+  config(result){const x=JSON.parse(result);if(Array.isArray(x.sourceOrganization)){state.sourceOrganization=x.sourceOrganization;put('sourceOrganization',state.sourceOrganization);}state.config={...state.config,...x};if(Number(state.config.latestVersionCode||0)<34){state.config.latestVersionCode=34;state.config.latestVersionName='2.13.0';state.config.updateUrl=publicConfig.apkDownloadUrl}state.supportEnabled=x.gcashEnabled!==false;render()},
   updateStatus(result){const x=JSON.parse(result);state.updateStatus={...state.updateStatus,...x};if(x.available){state.updateInfo={versionCode:x.latestVersionCode,versionName:x.latestVersionName,releaseNotes:x.releaseNotes,updateUrl:x.updateUrl}}render()},
   updateAvailable(result){const x=JSON.parse(result);state.updateInfo=x;state.updateStatus={...state.updateStatus,checking:false,available:true,latestVersionCode:x.versionCode,latestVersionName:x.versionName,releaseNotes:x.releaseNotes,updateUrl:x.updateUrl};render()}
 });
@@ -561,7 +564,7 @@ function helpView(){
 }
 function aboutView(){
  return `${title('About','','more')}<div class="glass pad"><div class="brand-about"><img src="./assets/brand/logo-stacked.png" alt="ESAS Reviewer"></div>
- <h2>ESAS Reviewer</h2><p>${esc(window.ESAS_WEB?publicConfig.apkVersion:'Version '+(state.updateStatus?.currentVersionName||state.config?.currentVersionName||'2.12.0'))}</p>
+ <h2>ESAS Reviewer</h2><p>${esc(window.ESAS_WEB?publicConfig.apkVersion:'Version '+(state.updateStatus?.currentVersionName||state.config?.currentVersionName||'2.13.0'))}</p>
  <button class="btn wide" data-go="app-update">App updates</button>
  <div class="rv-actions"><button class="link-button" data-settings-link="privacy">Data & privacy</button><button class="link-button" data-go="help">Help & FAQs</button></div></div>`;
 }
@@ -1090,7 +1093,7 @@ function terminology(){return `${title('Terminology','TERMS & MEANINGS','more')}
 function generic(){if(state.page==='messages')return learnerMessages();if(state.page==='question-search')return questionSearchView();if(state.page==='attempt-history')return attemptHistoryView();if(state.page==='notifications')return notificationPage();if(state.page==='sources')return sourceLibrary();if(state.page==='bookmarks')return savedTools();if(state.page==='formulas')return savedFormulas();if(state.page==='help')return helpView();return aboutView()}
 function appUpdate(){
   if(!window.NativeBridge||window.ESAS_WEB)return `${title('App updates','Web','more')}<div class="glass hero"><h2>Web app</h2><p class="small muted">The web version updates automatically whenever a verified release is published.</p><span class="pill">${esc(publicConfig.apkVersion)}</span></div><button class="btn secondary wide" data-go="download-app">Download Android app</button>`;
-  const status=state.updateStatus||{},available=!!status.available||!!state.updateInfo,current=status.currentVersionName||state.config.currentVersionName||'2.12.0',latest=status.latestVersionName||state.updateInfo?.versionName||current,notes=status.releaseNotes||state.updateInfo?.releaseNotes||'';
+  const status=state.updateStatus||{},available=!!status.available||!!state.updateInfo,current=status.currentVersionName||state.config.currentVersionName||'2.13.0',latest=status.latestVersionName||state.updateInfo?.versionName||current,notes=status.releaseNotes||state.updateInfo?.releaseNotes||'';
   return `${title('App updates','','more')}<div class="glass hero"><div class="eyebrow">ANDROID UPDATE CENTER</div><h2>Installed · ${esc(current)}</h2><p class="small muted">${status.checking?'Checking the official release channel…':available?`Version ${esc(latest)} is ready to install.`:'You are up to date.'}</p></div>${available?`<div class="glass pad" style="margin-top:14px"><h3>What’s new in ${esc(latest)}</h3><p class="small muted">${esc(notes||'A verified ESAS Reviewer update is available.')}</p><button class="btn wide" data-action="install-update">Download verified update</button></div>`:''}<button class="btn secondary wide" style="margin-top:14px" data-action="check-update" ${status.checking?'disabled':''}>${status.checking?'Checking…':'Check again'}</button><p class="footnote">Updates are downloaded only from the official ESAS Reviewer GitHub release. Installing a correctly signed update keeps your app data.</p>`;
 }
 const baseGenericPage=generic;
@@ -1927,7 +1930,7 @@ setInterval(()=>{if(document.querySelector('.canon-face')&&state.calcPower!==fal
 // Refresh published resources without navigating away or changing a live exam.
 const catalogUpdates=deferredResourceCatalog(catalog=>{
   const previousSources=new Set(sourceRegistry.map(s=>s.id));
-  setResourceCatalog(catalog);refreshBankIndexes();
+  setResourceCatalog(withDcPreview(catalog));refreshBankIndexes();
   state.quizSetup.subjects=normalizeSelectedSubjects(state.quizSetup.subjects,[...new Set(playableQuestions.map(q=>q.subject))]);
   const allowed=sourceIdsForSubjects(playableQuestions,state.quizSetup.subjects);
   state.quizSetup.sources=normalizeSelectedSources(state.quizSetup.sources.length?[...state.quizSetup.sources,...allowed.filter(id=>!previousSources.has(id))]:[],allowed);
